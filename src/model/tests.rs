@@ -510,6 +510,32 @@ fn animation_discovery_handles_renames_subfolders_and_ambiguous_rigs() -> Result
 }
 
 #[test]
+fn repeated_take_names_keep_their_distinct_source_paths() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let folder = temp.path();
+    let subdir = folder.join("AcTiOnS");
+    std::fs::create_dir(&subdir)?;
+    let mesh = folder.join("Body.fbx");
+    std::fs::copy("tests/fixtures/linked/Display.fbx", &mesh)?;
+    for file in [folder.join("01.fbx"), subdir.join("Motion.臺灣.FbX")] {
+        std::fs::copy("tests/fixtures/linked/Motion bank.fbx", file)?;
+    }
+    let model = Model::open(&mesh, &|_, _| {})?;
+    assert_eq!(model.clips.len(), 4);
+    for (i, clip) in model.clips.iter().enumerate() {
+        assert_eq!(model.clip_index(&clip.name)?, i);
+        assert_eq!(clip.original_name(), model.clips[i % 2].original_name());
+        let file = if i < 2 {
+            "01.fbx"
+        } else {
+            "AcTiOnS/Motion.臺灣.FbX"
+        };
+        assert_eq!(clip.source_file(), Some(file));
+    }
+    Ok(())
+}
+
+#[test]
 fn folder_opens_mesh_even_when_animation_sorts_first() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let folder = temp.path();

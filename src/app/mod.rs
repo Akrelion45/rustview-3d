@@ -374,6 +374,8 @@ impl App {
                         Ok(doc) => {
                             let path = &doc.model.path;
                             self.files = path.parent().map(models_in).unwrap_or_default();
+                            #[cfg(windows)]
+                            ensure_name_fonts(ctx, &doc.model, &self.files);
                             ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
                                 "{}  –  RustView",
                                 model::filename(path)

@@ -30,6 +30,8 @@ All named bones, their parent chains and local rest transforms must match. Bone 
 
 Embedded clips keep their order. When only linked clips are available, an Idle take plays first if present. The link icon above the clip list shows the source file. Search by animation name or filename and hover over any clip to see the original take name. Press **F5** after adding or replacing a file. JSON scans distinguish embedded and linked clips and include the source filename and original take name.
 
+If two clips have the same display name, RustView adds the source path to the later one. On Windows, RustView loads installed Chinese, Japanese and Korean system fonts on demand for asset names.
+
 ## Inspect a scene
 
 - **Model** shows rest dimensions in meters, geometry counts, bones, materials and animation clips.
@@ -89,7 +91,7 @@ $viewer = ".\target\release\rustview.exe"
 & $viewer .\tests\fixtures\linked\Display.fbx --clip Orbit --time 1.5 --screenshot .\target\Linked.png | Out-Null
 ```
 
-A folder scan processes supported files in that directory without descending into subfolders. The JSON contains a summary and one entry per file. A file that fails to load gets an error entry. The scan continues and exits with code 1 if any file failed. Missing textures generate warnings. Mesh, material and image indices are zero-based.
+A folder scan lists only the supported files directly in that directory. Clips found in animation subfolders appear under their matching models. The JSON contains a summary and one entry per file. A file that fails to load gets an error entry. The scan continues and exits with code 1 if any file failed. Missing textures generate warnings. Mesh, material and image indices are zero-based.
 
 `--clip` takes a displayed name, an original take name, a unique suffix such as `Idle`, a zero-based index or `rest`. `--time` is measured in seconds. Other options include `--front`, `--zoom 1.5`, `--focus MeshName`, `--bones`, `--wire` and `--size 1280x800`. Screenshots require a graphical session. Window dimensions depend on display size and scaling.
 

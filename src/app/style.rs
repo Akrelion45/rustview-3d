@@ -29,6 +29,72 @@ pub fn symbols(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Icons".into()))
 }
 
+// Some asset libraries use East Asian names even on an English desktop.
+// Load the larger system fonts only when a model actually needs them.
+#[cfg(windows)]
+pub fn ensure_name_fonts(ctx: &egui::Context, model: &Model, files: &[PathBuf]) {
+    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+    let Some(windows) = std::env::var_os("WINDIR") else {
+        return;
+    };
+    let fonts = PathBuf::from(windows).join("Fonts");
+    let scene = &model.scene;
+    let names = files
+        .iter()
+        .filter_map(|p| p.file_name()?.to_str())
+        .chain(
+            model
+                .clips
+                .iter()
+                .flat_map(|c| [c.original_name(), c.source_file().unwrap_or_default()]),
+        )
+        .chain(scene.nodes.iter().map(|n| n.name.as_str()))
+        .chain(scene.meshes.iter().map(|m| m.name.as_str()))
+        .chain(scene.materials.iter().map(|m| m.name.as_str()))
+        .chain(scene.images.iter().map(|i| i.name.as_str()));
+    let (mut han, mut kana, mut hangul) = (false, false, false);
+    for ch in names.filter(|s| !s.is_ascii()).flat_map(str::chars) {
+        match ch as u32 {
+            0x3400..=0x9fff | 0xf900..=0xfaff => han = true,
+            0x3040..=0x30ff | 0xff66..=0xff9f => kana = true,
+            0x1100..=0x11ff | 0x3130..=0x318f | 0xac00..=0xd7af => hangul = true,
+            _ => {}
+        }
+    }
+    let add = |choices: &[&str]| {
+        for &name in choices {
+            if ctx.fonts(|f| f.definitions().font_data.contains_key(name)) {
+                return;
+            }
+            if let Ok(data) = std::fs::read(fonts.join(name)) {
+                let families = [
+                    FontFamily::Proportional,
+                    FontFamily::Name("Semibold".into()),
+                ]
+                .map(|family| InsertFontFamily {
+                    family,
+                    priority: FontPriority::Lowest,
+                });
+                ctx.add_font(FontInsert::new(
+                    name,
+                    egui::FontData::from_owned(data),
+                    families.into(),
+                ));
+                ctx.request_repaint();
+                return;
+            }
+        }
+    };
+    if kana {
+        add(&["YuGothM.ttc", "msgothic.ttc", "msyh.ttc"]);
+    } else if han {
+        add(&["msyh.ttc", "msjh.ttc", "simsun.ttc", "msgothic.ttc"]);
+    }
+    if hangul {
+        add(&["malgun.ttf", "gulim.ttc"]);
+    }
+}
+
 pub fn configure(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
     let mut fonts = egui::FontDefinitions::default();
