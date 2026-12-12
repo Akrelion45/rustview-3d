@@ -1,6 +1,6 @@
 [package]
 name = "rustview"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.90"
 description = "Lightweight 3D model viewer and animation inspector built in Rust"

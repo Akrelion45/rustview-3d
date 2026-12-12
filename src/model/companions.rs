@@ -203,7 +203,7 @@ fn is_idle(name: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("idle"))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Format {
     Fbx,
     Gltf,
@@ -217,14 +217,25 @@ fn format(path: &Path) -> Option<Format> {
     }
 }
 
+// A direct open can use a spelling that differs from the directory entry.
+// The model must not then compete with itself for its own animations.
+fn same_path(a: &Path, b: &Path) -> bool {
+    a == b || (cfg!(windows) && a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
+}
+
+// Each open or folder report uses a fresh catalog for a single directory.
 #[derive(Default)]
 pub(super) struct Catalog {
     files: BTreeMap<PathBuf, Candidate>,
+    scanned: HashSet<Format>,
 }
 
 impl Catalog {
     pub fn first_model(&mut self, dir: &Path) -> Result<PathBuf> {
         let files = list_models(dir)?;
+        if files.len() == 1 {
+            return Ok(files[0].clone());
+        }
         // An animation-only file commonly sorts before its mesh. Opening the
         // file explicitly still gives access to the standalone skeleton.
         let mut fallback = None;
@@ -266,17 +277,24 @@ impl Catalog {
             return;
         };
         let Some(dir) = path.parent() else { return };
-        let family = format(&path);
+        let Some(family) = format(&path) else { return };
         let rig = match &model.motion {
             Motion::Fbx(m) => m.rig(),
             Motion::Gltf(m) => m.rig.clone(),
             _ => return,
         };
         progress("Looking for animations", 0.94);
-        for folder in scan_folders(dir) {
-            for other in list_models(&folder).unwrap_or_default() {
-                if other != path && format(&other) == family {
-                    self.inspect(other);
+        if self.scanned.insert(family) {
+            // Later models in the same folder report need this rig as a
+            // possible rival. Reuse it instead of reading this file again.
+            self.files
+                .entry(path.clone())
+                .or_insert_with(|| Candidate::Mesh(rig.clone()));
+            for folder in scan_folders(dir) {
+                for other in list_models(&folder).unwrap_or_default() {
+                    if !same_path(&other, &path) && format(&other) == Some(family) {
+                        self.inspect(other);
+                    }
                 }
             }
         }
@@ -286,7 +304,7 @@ impl Catalog {
             let Candidate::Bank(bank) = candidate else {
                 continue;
             };
-            if format(file) != family {
+            if format(file) != Some(family) {
                 continue;
             }
             let Some(map) = bind(&rig, &bank.rig) else {
@@ -301,8 +319,8 @@ impl Catalog {
                     let Candidate::Mesh(other_rig) = candidate else {
                         return None;
                     };
-                    (other != &path
-                        && format(other) == family
+                    (!same_path(other, &path)
+                        && format(other) == Some(family)
                         && bind(other_rig, &bank.rig).is_some())
                     .then(|| words(stem(other)))
                 })

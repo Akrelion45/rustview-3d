@@ -499,6 +499,10 @@ fn animation_discovery_handles_renames_subfolders_and_ambiguous_rigs() -> Result
     std::fs::rename(&motions, folders.join("flight_Azure_take.fbx"))?;
     assert_eq!(open(&mesh)?.clips.len(), 2);
     assert!(open(&other)?.clips.is_empty());
+    let (report, failures) = scan_dir(dir)?;
+    assert_eq!(failures, 1); // The broken sibling is reported on its own.
+    assert_eq!(report["models"][1]["counts"]["linked_animations"], 2);
+    assert_eq!(report["models"][2]["counts"]["linked_animations"], 0);
     // An ordinary animated model is never an animation bank.
     std::fs::copy("tests/fixtures/Flex.fbx", dir.join("X_Copper.fbx"))?;
     assert!(open(&other)?.clips.is_empty());
@@ -518,6 +522,8 @@ fn folder_opens_mesh_even_when_animation_sorts_first() -> Result<()> {
     let loaded = open(folder)?;
     assert_eq!(loaded.path, mesh);
     assert_eq!(loaded.clips[0].source_file(), Some("01.Fbx"));
+    #[cfg(windows)]
+    assert_eq!(open(&folder.join("02.FBX"))?.clips.len(), 2);
     assert!(open(&bank)?.scene.meshes.is_empty());
     Ok(())
 }

@@ -5,6 +5,7 @@ mod logo;
 fn main() {
     println!("cargo:rerun-if-changed=src/logo.rs");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=Cargo.toml");
     #[cfg(windows)]
     {
         let path =

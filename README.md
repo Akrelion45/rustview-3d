@@ -1,6 +1,6 @@
 # RustView
 
-A lightweight desktop viewer built in Rust. Open a model, inspect its meshes and textures, and play embedded animations. Models stay on your machine.
+A lightweight desktop viewer built in Rust. Open a model, inspect its meshes and textures, and play animations from the model or nearby files. Models stay on your machine.
 
 ![RustView showing the Bend animation of the included Flex model](docs/RustView.png)
 
