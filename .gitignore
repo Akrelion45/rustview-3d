@@ -23,6 +23,8 @@ __pycache__/
 !/tests/fixtures/Flex.fbx
 !/tests/fixtures/external/Flex.gltf
 !/tests/fixtures/external/Flex data.bin
+!/tests/fixtures/linked/Display.fbx
+!/tests/fixtures/linked/Motion bank.fbx
 !/tests/fixtures/compressed/Flex-*.glb
 !/tests/fixtures/static/Flex.obj
 !/tests/fixtures/static/Flex.mtl

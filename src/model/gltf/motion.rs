@@ -233,11 +233,11 @@ impl Motion {
                 .iter()
                 .filter_map(|ch| ch.times.last().copied())
                 .fold(0., f32::max);
-            clips.push(Clip {
-                name: label(a.name().unwrap_or(""), "Animation", a.index()),
-                duration: duration.into(),
-                fps: 30.,
-            });
+            clips.push(Clip::new(
+                label(a.name().unwrap_or(""), "Animation", a.index()),
+                duration.into(),
+                30.,
+            ));
             channels.push(list);
         }
         Ok((

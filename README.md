@@ -6,7 +6,7 @@ A lightweight desktop viewer built in Rust. Open a model, inspect its meshes and
 
 | Format | What you can inspect |
 | --- | --- |
-| FBX | Binary and ASCII scenes, materials, skeletons and animation stacks |
+| FBX | Binary and ASCII scenes, materials, skeletons, embedded and separate animation stacks |
 | GLB and glTF 2.0 | Scenes, PBR materials, skins, morph targets, animations and points |
 | Wavefront OBJ | Static meshes, MTL material libraries and texture maps |
 | STL | Binary and ASCII triangle meshes |
@@ -19,6 +19,14 @@ On Windows, start **RustView.exe** and drop a file or folder into the window. Yo
 Try [Flex.fbx](tests/fixtures/Flex.fbx) and [Flex.glb](tests/fixtures/Flex.glb) to compare the same animated object across formats. Use **Page Up** and **Page Down** to cycle between files in the folder. The [external glTF example](tests/fixtures/external) needs both files in the same folder.
 
 The first animation plays automatically. Select another clip on the right, drag the playhead to scrub, or step through the animation one frame at a time. Click the figure next to **Animations** for the rest pose. On a static model, **Space** toggles the turntable.
+
+### Separate animation files
+
+Open [Display.fbx](tests/fixtures/linked/Display.fbx) with [Motion bank.fbx](tests/fixtures/linked/Motion%20bank.fbx) beside it. The first file contains the skinned mesh and the second contains Bend and Orbit. Both clips play on the mesh. No filename prefix is required.
+
+RustView checks the model folder and one level of common animation folders (`Anim`, `Anims`, `Animation`, `Animations`, `Motion`, `Motions`, `Actions`, `Clips`, `Takes`). Only files without their own meshes can supply clips. FBX models use FBX animations. All named bones, their parent chains and local rest transforms must match. Bone order and namespaces may differ. RustView uses filenames and take names to break ties between identical rigs and skips ambiguous matches. Single-bone rigs also need a shared name hint. This feature does not retarget different skeletons.
+
+Embedded clips keep their order. When only linked clips are available, an Idle take plays first if present. Press **F5** after adding or replacing a file. JSON scans distinguish embedded and linked clips and include the source filename and original take name.
 
 ## Inspect a scene
 

@@ -1,3 +1,4 @@
+mod companions;
 mod fbx;
 mod gltf;
 mod images;
@@ -321,6 +322,28 @@ pub struct Clip {
     pub name: String,
     pub duration: f64,
     pub fps: f64,
+    link: Option<companions::Link>,
+}
+
+impl Clip {
+    pub fn new(name: String, duration: f64, fps: f64) -> Self {
+        Self {
+            name,
+            duration,
+            fps,
+            link: None,
+        }
+    }
+
+    pub fn source_file(&self) -> Option<&str> {
+        self.link.as_ref().map(companions::Link::file)
+    }
+
+    pub fn original_name(&self) -> &str {
+        self.link
+            .as_ref()
+            .map_or(&self.name, companions::Link::original_name)
+    }
 }
 
 enum Motion {
@@ -381,9 +404,10 @@ pub fn scan_dir(dir: &Path) -> Result<(Value, usize)> {
     let mut failures = 0;
     let mut warnings = 0;
     let mut reports = Vec::with_capacity(files.len());
+    let mut catalog = companions::Catalog::default();
     // Drop the decoded textures of each model before opening the next one.
     for path in files {
-        let entry = match Model::open(&path, &|_, _| {}) {
+        let entry = match Model::open_with(&path, &|_, _| {}, &mut catalog) {
             Ok(model) => {
                 warnings += model.scene.warnings.len();
                 model.report()
@@ -415,6 +439,14 @@ fn label(name: &str, fallback: &str, index: usize) -> String {
 
 impl Model {
     pub fn open(path: &Path, progress: Progress<'_>) -> Result<Self> {
+        Self::open_with(path, progress, &mut companions::Catalog::default())
+    }
+
+    fn open_with(
+        path: &Path,
+        progress: Progress<'_>,
+        catalog: &mut companions::Catalog,
+    ) -> Result<Self> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             progress("Reading file", 0.02);
             ensure!(supported(path), "Unsupported model format.");
@@ -462,6 +494,7 @@ impl Model {
             model.rest = Arc::new(model.sample_inner(None, 0.)?);
             model.bounds = model.rest.bounds(scene, |_| true);
             ensure!(model.bounds.valid(), "Could not determine model bounds.");
+            catalog.attach(&mut model, progress);
             progress("Preparing graphics", 0.97);
             Ok(model)
         }))
@@ -477,6 +510,9 @@ impl Model {
     }
 
     fn sample_inner(&self, clip: Option<usize>, time: f64) -> Result<Pose> {
+        if let Some(link) = clip.and_then(|i| self.clips[i].link.as_ref()) {
+            return link.sample(self, time);
+        }
         match &self.motion {
             Motion::Static => Ok(Pose {
                 world: vec![Mat4::IDENTITY; self.scene.nodes.len()],
@@ -489,6 +525,7 @@ impl Model {
 
     pub fn report(&self) -> Value {
         let s = &self.scene;
+        let linked = self.clips.iter().filter(|c| c.link.is_some()).count();
         let materials = s.materials.iter().map(|m| {
             let (alpha,threshold) = match m.alpha {
                 Alpha::Opaque => ("OPAQUE",None),
@@ -519,13 +556,16 @@ impl Model {
             "counts":{"meshes":s.meshes.len(),"vertices":s.vertices(),"triangles":s.triangles(),
                 "primitives":s.sections.len(),"materials":s.materials.len(),"images":s.images.len(),
                 "loaded_images":s.loaded_images(), "missing_images":s.images.len()-s.loaded_images(),
-                "nodes":s.nodes.len(),"bones":s.bones(),"animations":self.clips.len(),"points":s.points()},
+                "nodes":s.nodes.len(),"bones":s.bones(),"animations":self.clips.len(),"points":s.points(),
+                "embedded_animations": self.clips.len()-linked, "linked_animations": linked},
             "meshes": s.meshes.iter().map(|m|json!({"name":m.name,"node":m.node,"vertices":m.vertices,
                 "triangles":m.triangles,"points":m.points,"uv_sets":m.uv_sets,"skin":m.skinned,"morph_targets":m.shapes,"visible":m.visible})).collect::<Vec<_>>(),
             "primitives":s.sections.iter().map(|part|json!({"mesh":part.mesh,"material":part.material,
                 "triangles":part.triangles(),"points":part.points()})).collect::<Vec<_>>(),
             "nodes": s.nodes.iter().map(|n|json!({"name":n.name,"bone":n.bone,"parent":n.parent})).collect::<Vec<_>>(),
-            "animations":self.clips.iter().map(|c|json!({"name":c.name,"seconds":c.duration,"step_fps":c.fps})).collect::<Vec<_>>(),
+            "animations":self.clips.iter().map(|c|json!({"name":c.name,"seconds":c.duration,"step_fps":c.fps,
+                "source_file":c.source_file().map(str::to_owned).unwrap_or_else(|| filename(&self.path)),
+                "linked":c.link.is_some(),"original_name":c.original_name()})).collect::<Vec<_>>(),
             "materials":materials,
             "images":s.images.iter().map(|im|json!({"name":im.name,"embedded":im.embedded,"loaded":im.width>0,"width":im.width,"height":im.height,"has_alpha":im.transparent})).collect::<Vec<_>>(),
             "warnings":s.warnings,

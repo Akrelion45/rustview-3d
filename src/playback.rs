@@ -70,11 +70,7 @@ impl Playback {
 mod tests {
     use super::*;
     fn clips() -> [Clip; 1] {
-        [Clip {
-            name: "Test".into(),
-            duration: 1.,
-            fps: 30.,
-        }]
+        [Clip::new("Test".into(), 1., 30.)]
     }
     #[test]
     fn loop_and_replay() {

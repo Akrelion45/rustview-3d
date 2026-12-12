@@ -2514,6 +2514,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "stl_io",
+ "tempfile",
  "ufbx",
  "winresource",
 ]

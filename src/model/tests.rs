@@ -377,6 +377,102 @@ fn animated_fbx_matches_blender_at_ten_frames() -> Result<()> {
 }
 
 #[test]
+fn separate_fbx_takes_drive_the_original_mesh_and_match_blender() -> Result<()> {
+    let path = "tests/fixtures/linked/Display.fbx";
+    check_flex(path, FLEX_BOUNDS)?;
+    let m = Model::open(Path::new(path), &|_, _| {})?;
+    assert_eq!(m.clips[0].name, "Bend");
+    assert_eq!(m.clips[1].name, "Orbit");
+    assert_eq!(m.clips[0].source_file(), Some("Motion bank.fbx"));
+    let report = m.report();
+    assert_eq!(report["counts"]["embedded_animations"], 0);
+    assert_eq!(report["counts"]["linked_animations"], 2);
+    assert_eq!(report["animations"][1]["original_name"], "Flex_Rig|Orbit");
+    assert_eq!(m.scene.meshes.len(), 1);
+    assert_eq!(m.scene.materials.len(), 4);
+    assert!(Arc::ptr_eq(&m.sample(None, 1.)?, &m.rest));
+    let (dir, failed) = scan_dir(Path::new("tests/fixtures/linked"))?;
+    assert_eq!(failed, 0);
+    assert_eq!(dir["models"][0], report);
+    assert_eq!(dir["models"][1]["counts"]["meshes"], 0);
+    assert_eq!(dir["models"][1]["counts"]["embedded_animations"], 2);
+    assert_eq!(dir["models"][1]["counts"]["linked_animations"], 0);
+    Ok(())
+}
+
+#[test]
+fn animation_discovery_handles_renames_subfolders_and_ambiguous_rigs() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let folders = dir.join("aNimAtions");
+    std::fs::create_dir(&folders)?;
+    let mesh = dir.join("Creature_Azure.fbx");
+    let other = dir.join("M_Copper.fbx");
+    let motions = folders.join("Strange name.FBX");
+    std::fs::copy("tests/fixtures/linked/Display.fbx", &mesh)?;
+    std::fs::copy("tests/fixtures/linked/Motion bank.fbx", &motions)?;
+    std::fs::write(dir.join("A_Azure.fbx"), b"broken file")?;
+    let open = |p: &Path| Model::open(p, &|_, _| {});
+    let first = open(&mesh)?;
+    assert_eq!(first.clips.len(), 2);
+    assert_eq!(
+        first.clips[0].source_file(),
+        Some("aNimAtions/Strange name.FBX")
+    );
+    // Both meshes have exactly the same armature. No filename hints means
+    // neither should automatically claim this file.
+    std::fs::copy(&mesh, &other)?;
+    assert!(open(&mesh)?.clips.is_empty());
+    assert!(open(&other)?.clips.is_empty());
+    std::fs::rename(&motions, folders.join("flight_Azure_take.fbx"))?;
+    assert_eq!(open(&mesh)?.clips.len(), 2);
+    assert!(open(&other)?.clips.is_empty());
+    // An ordinary animated model is never an animation bank.
+    std::fs::copy("tests/fixtures/Flex.fbx", dir.join("X_Copper.fbx"))?;
+    assert!(open(&other)?.clips.is_empty());
+    Ok(())
+}
+
+// Local asset QA can supply an independent map of clip names to per-frame
+// [minimum, maximum] bounds in viewer coordinates, including the final key.
+#[test]
+#[ignore = "requires a local model and per-frame Blender measurements"]
+fn compare_linked_frames_to_local_reference() -> Result<()> {
+    let file = std::env::var("RUSTVIEW_TEST_LINKED_MODEL")?;
+    let reference = std::env::var("RUSTVIEW_TEST_LINKED_BOUNDS")?;
+    let data: std::collections::BTreeMap<String, Vec<[[f32; 3]; 2]>> =
+        serde_json::from_slice(&std::fs::read(reference)?)?;
+    let m = Model::open(Path::new(&file), &|_, _| {})?;
+    assert_eq!(m.clips.len(), data.len());
+    assert!(!m.clips.is_empty() && m.scene.warnings.is_empty());
+    let mut total = 0;
+    for (i, c) in m.clips.iter().enumerate() {
+        assert!(c.link.is_some());
+        let samples = &data[&c.name];
+        assert_eq!(samples.len(), (c.duration * c.fps).round() as usize + 1);
+        let mut worst = 0f32;
+        for (frame, &[lo, hi]) in samples.iter().enumerate() {
+            let b = m
+                .sample(Some(i), frame as f64 / c.fps)?
+                .bounds(&m.scene, |_| true);
+            assert!(b.valid());
+            worst = worst
+                .max(b.min.distance(lo.into()))
+                .max(b.max.distance(hi.into()));
+        }
+        println!(
+            "{} · {} frames · max error {worst:.8} m",
+            c.name,
+            samples.len()
+        );
+        assert!(worst < 0.00001);
+        total += samples.len();
+    }
+    println!("{total} frames checked");
+    Ok(())
+}
+
+#[test]
 fn draco_matches_blender() -> Result<()> {
     check_flex(
         "tests/fixtures/compressed/Flex-Draco.glb",

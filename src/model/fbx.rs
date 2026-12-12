@@ -1,3 +1,4 @@
+use super::companions::{Candidate, RigNode};
 use super::*;
 use glam::Vec2;
 use std::collections::HashMap;
@@ -46,7 +47,7 @@ fn gpu_palette_matches_native_fbx_skinning() -> Result<()> {
     let super::Motion::Fbx(motion) = &model.motion else {
         unreachable!()
     };
-    for i in 0..model.clips.len() {
+    for i in 0..motion.scene.anim_stacks.len() {
         let stack = &motion.scene.anim_stacks[i];
         let t = 0.47 * model.clips[i].duration;
         let pose = model.sample(Some(i), t)?;
@@ -88,6 +89,67 @@ fn gpu_palette_matches_native_fbx_skinning() -> Result<()> {
 }
 
 impl Motion {
+    pub(super) fn rig(&self) -> Vec<RigNode> {
+        rig(&self.scene)
+    }
+
+    pub(super) fn affects(&self, take: usize, map: &[Option<usize>]) -> bool {
+        self.scene.anim_stacks[take].layers.iter().any(|layer| {
+            layer.anim_props.iter().any(|p| {
+                p.element.type_ == fb::ElementType::Node
+                    && map[p.element.typed_id as usize].is_some()
+                    && matches!(
+                        p.prop_name.as_ref(),
+                        "Lcl Translation" | "Lcl Rotation" | "Lcl Scaling"
+                    )
+            })
+        })
+    }
+
+    pub(super) fn linked_pose(
+        &self,
+        scene: &Scene,
+        source: &Self,
+        take: usize,
+        map: &[Option<usize>],
+        t: f64,
+    ) -> Result<Pose> {
+        let stack = &source.scene.anim_stacks[take];
+        let time = stack.time_begin + t;
+        // Node IDs belong to one file. Evaluate in the source, then let the
+        // model's own bind matrices, inheritance rules and deformers do the work.
+        let mut overrides = Vec::new();
+        for (i, target) in map.iter().enumerate() {
+            let Some(id) = *target else { continue };
+            let n = &source.scene.nodes[i];
+            if !n.is_root {
+                overrides.push(fb::TransformOverride {
+                    node_id: id as u32,
+                    transform: fb::evaluate_transform(&stack.anim, n, time),
+                });
+            }
+        }
+        let anim = fb::create_anim(
+            &self.scene,
+            fb::AnimOpts {
+                transform_overrides: overrides.as_slice().into(),
+                ..Default::default()
+            },
+        )
+        .map_err(error)?;
+        let evaluated = fb::evaluate_scene(
+            &self.scene,
+            &anim,
+            time,
+            fb::EvaluateOpts {
+                evaluate_skinning: self.native_deform,
+                ..Default::default()
+            },
+        )
+        .map_err(error)?;
+        self.pose(scene, &evaluated)
+    }
+
     pub fn sample(&self, scene: &Scene, clip: Option<usize>, t: f64) -> Result<Pose> {
         let evaluated;
         let src: &fb::Scene = if let Some(i) = clip {
@@ -119,6 +181,10 @@ impl Motion {
         } else {
             &self.scene
         };
+        self.pose(scene, src)
+    }
+
+    fn pose(&self, scene: &Scene, src: &fb::Scene) -> Result<Pose> {
         let mut pose = Pose {
             world: src
                 .nodes
@@ -489,6 +555,72 @@ fn obj_libraries(path: &Path, data: &[u8], scene: &mut Scene) -> (Vec<PathBuf>, 
     (libraries, materials)
 }
 
+fn rig(src: &fb::Scene) -> Vec<RigNode> {
+    src.nodes
+        .iter()
+        .map(|n| {
+            RigNode::new(
+                &n.element.name,
+                n.parent.as_ref().map(|p| p.element.typed_id as usize),
+                n.bone.is_some(),
+                matrix(n.node_to_parent),
+            )
+        })
+        .collect()
+}
+
+fn clips(src: &fb::Scene) -> Vec<Clip> {
+    let rate = src.settings.frames_per_second;
+    let fps = if rate.is_finite() && rate > 0. {
+        rate
+    } else {
+        30.
+    };
+    src.anim_stacks
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            Clip::new(
+                label(&a.element.name, "Animation", i),
+                (a.time_end - a.time_begin).max(0.),
+                fps,
+            )
+        })
+        .collect()
+}
+
+pub(super) fn probe(path: &Path) -> Result<Candidate> {
+    // Keep animation curves, but never decode a neighboring mesh or texture.
+    let src = fb::load_file(
+        path.to_str().context("Non-UTF-8 path")?,
+        fb::LoadOpts {
+            target_axes: fb::axes_right_handed_y_up(),
+            target_unit_meters: 1.,
+            file_format: fb::FileFormat::Fbx,
+            ignore_geometry: true,
+            ignore_embedded: true,
+            ..Default::default()
+        },
+    )
+    .map_err(error)?;
+    if !src.meshes.is_empty() {
+        return Ok(Candidate::Mesh(rig(&src)));
+    }
+    if src.anim_stacks.is_empty() {
+        return Ok(Candidate::Other);
+    }
+    let clips = clips(&src);
+    let rig = rig(&src);
+    Ok(Candidate::bank(
+        rig,
+        clips,
+        super::Motion::Fbx(Motion {
+            scene: src,
+            native_deform: false,
+        }),
+    ))
+}
+
 pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<Model> {
     let is_obj = extension(path) == "obj";
     let mut scene = Scene::default();
@@ -585,21 +717,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
             ..Default::default()
         });
     }
-    let rate = src.settings.frames_per_second;
-    let clips = src
-        .anim_stacks
-        .iter()
-        .enumerate()
-        .map(|(i, a)| Clip {
-            name: label(&a.element.name, "Animation", i),
-            duration: (a.time_end - a.time_begin).max(0.),
-            fps: if rate.is_finite() && rate > 0. {
-                rate
-            } else {
-                30.
-            },
-        })
-        .collect();
+    let clips = clips(&src);
     Ok(Model {
         path: path.into(),
         bytes: data.len() as u64,
