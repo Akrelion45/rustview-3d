@@ -14,7 +14,7 @@ fn scan(path: PathBuf, destination: Option<PathBuf>) -> Result<()> {
     if let Some(out) = &destination {
         anyhow::ensure!(
             model::extension(out) == "json",
-            "Der Bericht benötigt die Endung .json."
+            "The report file must end in .json."
         );
     }
     let (value, failed) = if path.is_dir() {
@@ -30,7 +30,7 @@ fn scan(path: PathBuf, destination: Option<PathBuf>) -> Result<()> {
     }
     anyhow::ensure!(
         failed == 0,
-        "Fehler beim Einlesen von {failed} Datei(en). Details im Bericht."
+        "Failed to read {failed} file(s). See the report for details."
     );
     Ok(())
 }
@@ -39,7 +39,7 @@ fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let mut options = app::Options::default();
     while let Some(arg) = args.next() {
-        let mut next = || args.next().context("Argument fehlt");
+        let mut next = || args.next().context("Missing argument");
         match arg.to_string_lossy().as_ref() {
             "--scan" => return scan(next()?.into(), args.next().map(PathBuf::from)),
             "--screenshot" => options.output = Some(next()?.into()),
@@ -48,7 +48,9 @@ fn run() -> Result<()> {
             "--size" => {
                 let raw = next()?;
                 let raw = raw.to_string_lossy();
-                let (w, h) = raw.split_once('x').context("Größe z. B. 1280x800")?;
+                let (w, h) = raw
+                    .split_once('x')
+                    .context("Specify the size as 1280x800")?;
                 options.size = [w.parse()?, h.parse()?];
             }
             "--only-model" => options.only_model = true,
@@ -58,7 +60,7 @@ fn run() -> Result<()> {
             "--focus" => options.focus = Some(next()?.to_string_lossy().into_owned()),
             "--zoom" => options.zoom = next()?.to_string_lossy().parse()?,
             _ if arg.to_string_lossy().starts_with("--") => {
-                anyhow::bail!("Unbekanntes Argument: {arg:?}")
+                anyhow::bail!("Unknown argument {arg:?}")
             }
             _ => options.path = Some(arg.into()),
         }

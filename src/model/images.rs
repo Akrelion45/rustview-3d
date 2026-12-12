@@ -21,7 +21,7 @@ fn relative_file(model: &Path, name: &str) -> Result<Vec<u8>> {
     let dir = model.parent().unwrap_or_else(|| Path::new("."));
     let name = name.replace('\\', "/");
     let leaf = name.rsplit('/').next().unwrap_or("");
-    ensure!(!leaf.is_empty(), "Leerer Dateiname");
+    ensure!(!leaf.is_empty(), "Empty file name");
     let mut candidates = Vec::new();
     if !name.starts_with('/') && !name.contains(':') {
         candidates.push(dir.join(&name));
@@ -34,15 +34,15 @@ fn relative_file(model: &Path, name: &str) -> Result<Vec<u8>> {
     for path in candidates {
         if path.is_file() {
             return std::fs::read(&path)
-                .with_context(|| format!("{} ist nicht lesbar", path.display()));
+                .with_context(|| format!("Could not read {}", path.display()));
         }
     }
-    bail!("Datei nicht gefunden: {leaf}")
+    bail!("File not found · {leaf}")
 }
 
 pub fn read_uri(model: &Path, uri: &str) -> Result<Vec<u8>> {
     if let Some(data) = uri.strip_prefix("data:") {
-        let (header, bytes) = data.split_once(',').context("Ungültige Data-URI")?;
+        let (header, bytes) = data.split_once(',').context("Invalid data URI")?;
         let decoded = percent_encoding::percent_decode_str(bytes).collect::<Vec<_>>();
         return if header.ends_with(";base64") {
             Ok(base64::engine::general_purpose::STANDARD.decode(decoded)?)
@@ -52,7 +52,7 @@ pub fn read_uri(model: &Path, uri: &str) -> Result<Vec<u8>> {
     }
     ensure!(
         !uri.contains("://") && !uri.starts_with("//"),
-        "Netzwerkressourcen werden nicht geladen."
+        "Network resources are not loaded."
     );
     relative_file(
         model,
@@ -64,7 +64,7 @@ fn decode(name: &str, data: &[u8]) -> Result<RgbaImage> {
     let format = image::guess_format(data)
         .ok()
         .or_else(|| ImageFormat::from_path(name).ok())
-        .context("Bildformat unbekannt")?;
+        .context("Unknown image format")?;
     let reader = ImageReader::with_format(Cursor::new(data), format);
     Ok(reader.decode()?.into_rgba8())
 }
@@ -100,7 +100,7 @@ pub fn load(
             };
             let result = read(model, &input).and_then(|pixels| {
                 if pixels.is_empty() {
-                    return Err(anyhow!("Leere Textur"));
+                    return Err(anyhow!("Empty texture"));
                 }
                 info.width = pixels.width();
                 info.height = pixels.height();
@@ -115,7 +115,7 @@ pub fn load(
             });
             let i = done.fetch_add(1, Ordering::Relaxed) + 1;
             progress(
-                &format!("Texturen laden  ·  {i} / {total}"),
+                &format!("Loading textures  ·  {i} / {total}"),
                 0.3 + 0.6 * i as f32 / total as f32,
             );
             (info, result)

@@ -34,7 +34,10 @@ impl App {
                 let resp = hit(ui, "clip_menu", drop);
                 box_fill(ui, drop, 7, if resp.hovered() { HOVER } else { RAISED });
                 outline(ui, drop, 7, LINE);
-                let name = p.clip.map(|i| clips[i].name.as_str()).unwrap_or("Ruhepose");
+                let name = p
+                    .clip
+                    .map(|i| clips[i].name.as_str())
+                    .unwrap_or("Rest pose");
                 glyph(ui, pos2(drop.left() + 18., y), icon::FILM_STRIP, 17., DIM);
                 limited(
                     ui,
@@ -52,7 +55,7 @@ impl App {
                                 ui,
                                 "rest",
                                 icon::PERSON_ARMS_SPREAD,
-                                "Ruhepose",
+                                "Rest pose",
                                 p.clip.is_none(),
                             ) {
                                 p.select(clips, None);
@@ -71,12 +74,12 @@ impl App {
                     button(ui, ("transport", k as i32), b(k), ic, title, false).clicked()
                 };
                 if !narrow
-                    && button_at(-2., icon::SKIP_BACK, "Zum Anfang   Pos1")
+                    && button_at(-2., icon::SKIP_BACK, "Jump to start   Home")
                     && let Some(i) = p.clip
                 {
                     p.seek(&clips[i], 0.);
                 }
-                if button_at(-1., icon::CARET_LEFT, "Ein Bild zurück   ←")
+                if button_at(-1., icon::CARET_LEFT, "Previous frame   ←")
                     && let Some(i) = p.clip
                 {
                     p.step(&clips[i], -1);
@@ -109,21 +112,21 @@ impl App {
                 }
                 if play
                     .on_hover_text(if p.playing {
-                        "Pause   Leertaste"
+                        "Pause   Space"
                     } else {
-                        "Abspielen   Leertaste"
+                        "Play   Space"
                     })
                     .clicked()
                 {
                     p.toggle(clips);
                 }
-                if button_at(1., icon::CARET_RIGHT, "Ein Bild vor   →")
+                if button_at(1., icon::CARET_RIGHT, "Next frame   →")
                     && let Some(i) = p.clip
                 {
                     p.step(&clips[i], 1);
                 }
                 if !narrow
-                    && button_at(2., icon::SKIP_FORWARD, "Zum Ende   Ende")
+                    && button_at(2., icon::SKIP_FORWARD, "Jump to end   End")
                     && let Some(i) = p.clip
                 {
                     p.seek(&clips[i], clips[i].duration);
@@ -133,7 +136,7 @@ impl App {
                     "loop",
                     b(if narrow { 2. } else { 3. }),
                     icon::REPEAT,
-                    "Wiederholen   L",
+                    "Loop   L",
                     p.repeat,
                 )
                 .clicked()
@@ -144,7 +147,7 @@ impl App {
                 let sr = rect(end - 66., y - 15., 66., 30.);
                 let speed = hit(ui, "speed", sr);
                 box_fill(ui, sr, 6, if speed.hovered() { HOVER } else { RAISED });
-                let speed_name = |s: f64| format!("{}×", s.to_string().replace('.', ","));
+                let speed_name = |s: f64| format!("{s}×");
                 center_text_speed(ui, sr, &speed_name(p.speed));
                 list_menu(&speed, 98., |ui| {
                     for (i, k) in [0.1, 0.25, 0.5, 0.75, 1., 1.25, 1.5, 2., 4.]
@@ -194,7 +197,7 @@ fn center_text_rest(ui: &egui::Ui, p: Pos2) {
     center(
         ui,
         p,
-        "Ruhepose  ·  Animation in der Liste auswählen",
+        "Rest pose  ·  Select an animation to begin",
         font(13.),
         DIM,
     );
@@ -275,7 +278,7 @@ fn scrub(ui: &egui::Ui, r: Rect, player: &mut Playback, c: &Clip) {
         let px = p.x.clamp(r.left(), r.right());
         line(ui, pos2(px, y - 6.), pos2(px, y + 10.), SOFT);
         resp.on_hover_text_at_pointer(format!(
-            "{} s   ·   Bild {}",
+            "{} s   ·   Frame {}",
             decimal(at(px), 3),
             (at(px) * c.fps).round() as u64
         ));

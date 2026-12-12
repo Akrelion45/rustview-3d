@@ -34,7 +34,7 @@ impl Program {
             if !ctx.get_program_link_status(program) {
                 let msg = ctx.get_program_info_log(program);
                 ctx.delete_program(program);
-                bail!("Shader-Link: {msg}");
+                bail!("Shader link error · {msg}");
             }
             let mut locations = HashMap::new();
             for i in 0..ctx.get_active_uniforms(program) {
@@ -183,7 +183,7 @@ impl ShadowBuffer {
             ctx.bind_texture(gl::TEXTURE_2D, None);
             ensure!(
                 complete,
-                "Schattenpuffer wird von dieser Grafikkarte nicht unterstützt."
+                "This GPU does not support the shadow framebuffer."
             );
             Ok(Self { fbo, texture })
         }
@@ -349,7 +349,7 @@ impl Geometry {
         let max_side = unsafe { ctx.get_parameter_i32(gl::MAX_TEXTURE_SIZE) } as usize;
         ensure!(
             scene.influences.len() <= 1024 * max_side && model.rest.joints.len() <= 256 * max_side,
-            "Das Skelett überschreitet die Kapazität der Grafikkarte."
+            "The skeleton exceeds the GPU capacity."
         );
         table(ctx, self.weights, 2, cast_slice(&scene.influences));
         let ext = ctx.supported_extensions();
@@ -397,7 +397,7 @@ impl Geometry {
             let (w, h) = image.dimensions();
             ensure!(
                 w as usize <= max_side && h as usize <= max_side,
-                "Textur ({w} × {h}) überschreitet das GPU-Limit von {max_side} Pixeln."
+                "Texture size ({w} × {h}) exceeds the GPU limit of {max_side} pixels."
             );
             let t = tex(ctx)?;
             self.textures.push(Some(t));
@@ -421,7 +421,7 @@ impl Geometry {
         }
         let error = unsafe { ctx.get_error() };
         if error != gl::NO_ERROR {
-            return Err(anyhow!("OpenGL-Fehler beim Laden: 0x{error:x}"));
+            return Err(anyhow!("OpenGL upload error 0x{error:x}"));
         }
         Ok(())
     }

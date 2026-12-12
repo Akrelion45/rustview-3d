@@ -48,9 +48,9 @@ impl App {
                 hline(ui, x, y + 50., w);
                 let mut left = x + 9.;
                 for (tab, ic, title, portion) in [
-                    (Tab::Model, icon::CUBE, "Modell", 0.30),
-                    (Tab::Scene, icon::TREE_STRUCTURE, "Szene", 0.30),
-                    (Tab::Materials, icon::SWATCHES, "Materialien", 0.40),
+                    (Tab::Model, icon::CUBE, "Model", 0.30),
+                    (Tab::Scene, icon::TREE_STRUCTURE, "Scene", 0.30),
+                    (Tab::Materials, icon::SWATCHES, "Materials", 0.40),
                 ] {
                     let rr = rect(left, y, (w - 18.) * portion, 50.);
                     let response = hit(ui, ("tab", title), rr);
@@ -136,7 +136,7 @@ impl Inspector {
         text(
             ui,
             pos2(x + 18., y + header * 0.5),
-            "Übersicht",
+            "Overview",
             strong(16.),
             TEXT,
         );
@@ -149,13 +149,13 @@ impl Inspector {
         );
         let metrics = [
             (icon::CUBE, "Meshes", number(s.meshes.len())),
-            (icon::TRIANGLE, "Dreiecke", number(s.triangles())),
+            (icon::TRIANGLE, "Triangles", number(s.triangles())),
             (icon::DOTS_NINE, "Vertices", number(s.vertices())),
-            (icon::BONE, "Knochen", number(s.bones())),
-            (icon::STACK, "Materialien", number(s.materials.len())),
+            (icon::BONE, "Bones", number(s.bones())),
+            (icon::STACK, "Materials", number(s.materials.len())),
             (
                 icon::CHECKERBOARD,
-                "Texturen",
+                "Textures",
                 if s.loaded_images() == s.images.len() {
                     number(s.images.len())
                 } else {
@@ -217,7 +217,7 @@ impl Inspector {
             DIM,
         );
         ui.interact(dims, ui.id().with("bounds"), Sense::hover())
-            .on_hover_text("Abmessungen der Ruhepose · Breite (X), Höhe (Y), Tiefe (Z)");
+            .on_hover_text("Rest dimensions · Width (X), height (Y), depth (Z)");
         let y = dims.bottom() + if short { 10. } else { 18. };
         hline(ui, x, y, w);
         let mut lower = child(ui, rect(x, y + 1., w, r.bottom() - y - 1.), "lower");
@@ -239,7 +239,7 @@ impl Inspector {
             } else {
                 icon::MAGNIFYING_GLASS
             },
-            "Suchen",
+            "Search",
             self.searching,
         );
         if toggle.clicked() {
@@ -277,21 +277,21 @@ impl Inspector {
         let r = ui.max_rect();
         let clips = &doc.model.clips;
         let head = rect(r.left(), r.top(), r.width(), 49.);
-        heading(ui, head, "Animationen", clips.len());
+        heading(ui, head, "Animations", clips.len());
         let p = &mut doc.player;
         if button(
             ui,
             "rest",
             center_rect(pos2(head.right() - 66., head.center().y), 30., 30.),
             icon::PERSON_ARMS_SPREAD,
-            "Ruhepose anzeigen",
+            "Show rest pose",
             p.clip.is_none(),
         )
         .clicked()
         {
             p.select(clips, None);
         }
-        let top = self.search(ui, head, "Animation suchen …");
+        let top = self.search(ui, head, "Find animation …");
         let body = rect(r.left() + 9., top, r.width() - 18., r.bottom() - top - 6.);
         if body.height() < 5. {
             return;
@@ -387,7 +387,7 @@ impl Inspector {
                     ));
                 }
                 if count == 0 {
-                    ui.label(egui::RichText::new("Keine Treffer").color(DIM));
+                    ui.label(egui::RichText::new("No matches").color(DIM));
                 }
             });
     }
@@ -402,7 +402,7 @@ impl Inspector {
             "reset_vis",
             center_rect(pos2(head.right() - 67., head.center().y), 30., 30.),
             icon::EYE,
-            "Alles einblenden",
+            "Show all",
             false,
         )
         .clicked()
@@ -410,7 +410,7 @@ impl Inspector {
             doc.settings.mesh_visible.fill(true);
             doc.settings.material_visible.fill(true);
         }
-        let top = self.search(ui, head, "Mesh oder Knochen suchen …");
+        let top = self.search(ui, head, "Find mesh or bone …");
         let q = self.filter.to_lowercase();
         let mut list = child(
             ui,
@@ -454,7 +454,7 @@ impl Inspector {
                         ui,
                         pos2(x + 37., y + 10.),
                         &format!(
-                            "{} Dreiecke  ·  {} UV-Set{}",
+                            "{} triangles  ·  {} UV set{}",
                             number(mesh.triangles),
                             mesh.uv_sets,
                             if mesh.uv_sets == 1 { "" } else { "s" }
@@ -467,7 +467,7 @@ impl Inspector {
                         ("visible", i),
                         center_rect(pos2(r.right() - 18., y), 30., 30.),
                         if active { icon::EYE } else { icon::EYE_SLASH },
-                        "Sichtbarkeit umschalten",
+                        "Toggle visibility",
                         false,
                     )
                     .clicked()
@@ -480,7 +480,7 @@ impl Inspector {
                         doc.camera.fit(b);
                         doc.auto_frame = false;
                     }
-                    resp.on_hover_text(format!("{} einpassen", mesh.name));
+                    resp.on_hover_text(format!("Frame {}", mesh.name));
                 }
                 let count = s.bones();
                 if count > 0 {
@@ -488,13 +488,13 @@ impl Inspector {
                     let (header, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 47.), Sense::hover());
                     hline(ui, header.left(), header.top(), header.width());
-                    heading(ui, header.expand2(vec2(9., 0.)), "Skelett", count);
+                    heading(ui, header.expand2(vec2(9., 0.)), "Skeleton", count);
                     if button(
                         ui,
                         "show_bones",
                         center_rect(pos2(header.right() - 18., header.center().y), 30., 30.),
                         icon::BONE,
-                        "Skelett einblenden   B",
+                        "Show skeleton   B",
                         doc.skeleton,
                     )
                     .clicked()
@@ -591,10 +591,10 @@ impl Inspector {
     fn detail(&mut self, ui: &mut Ui, s: &Scene, m: &Material) {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.), Sense::hover());
         let label = if m.maps[2].is_some() {
-            "Rauheit & Metall aus Textur".into()
+            "Roughness and metalness from texture".into()
         } else {
             format!(
-                "Rauheit {}   ·   Metall {}",
+                "Roughness {}   ·   Metalness {}",
                 decimal(m.roughness as f64, 2),
                 decimal(m.metallic as f64, 2)
             )
@@ -634,11 +634,11 @@ impl Inspector {
             } else if channels.len() >= 3 {
                 "ORM"
             } else {
-                "Rauheit / Metall"
+                "Roughness / metalness"
             };
             text(ui, pos2(xx, cy - 9.), title, strong(13.), TEXT);
             let res = if info.width == 0 {
-                "Fehlt".into()
+                "Missing".into()
             } else {
                 format!("{} × {}", info.width, info.height)
             };
@@ -662,9 +662,9 @@ impl Inspector {
                     info.name,
                     channels.join(" · "),
                     if info.embedded {
-                        "Eingebettet"
+                        "Embedded"
                     } else {
-                        "Extern"
+                        "External"
                     }
                 ));
         }
@@ -675,14 +675,14 @@ impl Inspector {
         let s = doc.model.scene.clone();
         let r = ui.max_rect();
         let head = rect(r.left(), r.top(), r.width(), 49.);
-        heading(ui, head, "Materialien", s.materials.len());
+        heading(ui, head, "Materials", s.materials.len());
         let top = if summary {
             if button(
                 ui,
                 "jump_materials",
                 center_rect(pos2(r.right() - 28., head.center().y), 30., 30.),
                 icon::CARET_RIGHT,
-                "Materialien ansehen",
+                "Inspect materials",
                 false,
             )
             .clicked()
@@ -696,7 +696,7 @@ impl Inspector {
                 "restore",
                 center_rect(pos2(r.right() - 66., head.center().y), 30., 30.),
                 icon::EYE,
-                "Alle Materialien anzeigen",
+                "Show all materials",
                 false,
             )
             .clicked()
@@ -704,7 +704,7 @@ impl Inspector {
                 doc.settings.material_visible.fill(true);
                 doc.settings.highlight = None;
             }
-            self.search(ui, head, "Material suchen …")
+            self.search(ui, head, "Find material …")
         };
         let mut list = child(
             ui,
@@ -782,7 +782,7 @@ impl Inspector {
                             ("locate", i),
                             center_rect(pos2(r.right() - 51., y), 29., 29.),
                             icon::CROSSHAIR,
-                            "Im Modell markieren",
+                            "Highlight on model",
                             marked,
                         )
                         .clicked()
@@ -794,7 +794,7 @@ impl Inspector {
                             ("mat_vis", i),
                             center_rect(pos2(r.right() - 18., y), 29., 29.),
                             if visible { icon::EYE } else { icon::EYE_SLASH },
-                            "Sichtbarkeit umschalten",
+                            "Toggle visibility",
                             false,
                         )
                         .clicked()

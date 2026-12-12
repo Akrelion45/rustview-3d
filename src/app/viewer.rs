@@ -80,9 +80,9 @@ pub(super) fn overlay(ui: &mut Ui, r: Rect, doc: &mut Document, cinema: &mut boo
             ui,
             pos2(pr.left() + 32., pr.center().y - 0.5),
             if doc.camera.ortho {
-                "Orthografisch"
+                "Orthographic"
             } else {
-                "Perspektive"
+                "Perspective"
             },
             font(13.),
             TEXT,
@@ -94,7 +94,7 @@ pub(super) fn overlay(ui: &mut Ui, r: Rect, doc: &mut Document, cinema: &mut boo
             12.,
             DIM,
         );
-        if resp.on_hover_text("Projektion wechseln   O").clicked() {
+        if resp.on_hover_text("Switch projection   O").clicked() {
             doc.camera.ortho = !doc.camera.ortho;
         }
     }
@@ -110,7 +110,7 @@ pub(super) fn overlay(ui: &mut Ui, r: Rect, doc: &mut Document, cinema: &mut boo
             } else {
                 icon::CORNERS_OUT
             },
-            "Nur Modell   F11",
+            "Model only   F11",
             false,
         )
         .clicked()
@@ -125,9 +125,9 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
     let top = r.top() + 16.;
     let menus = [
         (Mode::Material, icon::SPHERE, "Material"),
-        (Mode::Clay, icon::CIRCLE_HALF_TILT, "Ton"),
-        (Mode::Base, icon::PALETTE, "Basisfarbe"),
-        (Mode::Normals, icon::VECTOR_THREE, "Normalen"),
+        (Mode::Clay, icon::CIRCLE_HALF_TILT, "Clay"),
+        (Mode::Base, icon::PALETTE, "Base color"),
+        (Mode::Normals, icon::VECTOR_THREE, "Normals"),
     ];
     let current = menus[doc.settings.mode as usize];
     let choice = rect(x, top, 134., 38.);
@@ -184,7 +184,7 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
         "grid",
         next(),
         icon::GRID_FOUR,
-        "Bodenraster   G",
+        "Ground grid   G",
         doc.settings.grid,
     )
     .clicked()
@@ -196,14 +196,24 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
         "wire",
         next(),
         icon::CUBE_TRANSPARENT,
-        "Drahtgitter   W",
+        "Wireframe   W",
         doc.settings.wire,
     )
     .clicked()
     {
         doc.settings.wire = !doc.settings.wire;
     }
-    if has_bones && button(ui, "bones", next(), icon::BONE, "Skelett   B", doc.skeleton).clicked() {
+    if has_bones
+        && button(
+            ui,
+            "bones",
+            next(),
+            icon::BONE,
+            "Skeleton   B",
+            doc.skeleton,
+        )
+        .clicked()
+    {
         doc.skeleton = !doc.skeleton;
     }
     if button(
@@ -211,7 +221,7 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
         "turn",
         next(),
         icon::ARROWS_CLOCKWISE,
-        "Automatisch drehen   T",
+        "Auto-rotate   T",
         doc.rotate,
     )
     .clicked()
@@ -223,7 +233,7 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
         "fit",
         next(),
         icon::SCAN,
-        "Sichtbare Teile einpassen   F",
+        "Fit visible parts   F",
         false,
     )
     .clicked()
@@ -235,7 +245,7 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
         "settings",
         next(),
         icon::SLIDERS_HORIZONTAL,
-        "Licht und Darstellung",
+        "Lighting and display",
         false,
     );
     egui::Popup::menu(&settings)
@@ -248,29 +258,29 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
                 ui.spacing_mut().item_spacing.y = 9.;
                 ui.label(egui::RichText::new("Studio").font(strong(16.)));
                 ui.horizontal(|ui| {
-                    for (i, label) in ["Schiefer", "Hell", "Schwarz"].into_iter().enumerate() {
+                    for (i, label) in ["Slate", "Light", "Black"].into_iter().enumerate() {
                         ui.selectable_value(&mut doc.settings.theme, i as i32, label);
                     }
                 });
                 ui.separator();
-                ui.label("Belichtung");
+                ui.label("Exposure");
                 ui.spacing_mut().slider_width = 165.;
                 ui.add(
                     egui::Slider::new(&mut doc.settings.exposure, -3.0..=3.0)
                         .fixed_decimals(1)
                         .suffix(" EV"),
                 );
-                ui.label("Lichtrichtung");
+                ui.label("Light direction");
                 ui.add(
                     egui::Slider::new(&mut doc.settings.lighting, -180.0..=180.0)
                         .fixed_decimals(0)
                         .suffix("°"),
                 );
-                ui.checkbox(&mut doc.settings.shadow, "Schatten");
-                ui.checkbox(&mut doc.settings.two_sided, "Rückseiten anzeigen");
-                ui.checkbox(&mut doc.settings.flip_green, "Normalen · Grün umkehren");
+                ui.checkbox(&mut doc.settings.shadow, "Shadows");
+                ui.checkbox(&mut doc.settings.two_sided, "Show back faces");
+                ui.checkbox(&mut doc.settings.flip_green, "Flip green normal channel");
                 ui.separator();
-                if ui.button("Standardwerte").clicked() {
+                if ui.button("Reset to defaults").clicked() {
                     let defaults = Settings::default();
                     doc.settings.theme = defaults.theme;
                     doc.settings.exposure = defaults.exposure;
@@ -373,7 +383,7 @@ fn gizmo(ui: &Ui, r: Rect, doc: &mut Document) {
         } else {
             ui.painter().circle(p, size, RAISED, Stroke::new(1.4, c));
         }
-        if response.on_hover_text(format!("Ansicht {name}")).clicked() {
+        if response.on_hover_text(format!("View {name}")).clicked() {
             doc.rotate = false;
             doc.camera.pitch = pitch;
             doc.camera.yaw = yaw;
@@ -396,11 +406,11 @@ impl App {
             rect(0., 0., 1., 1.),
             Color32::WHITE,
         );
-        center(ui, pos2(x, y + 118.), "3D-Modell öffnen", strong(24.), TEXT);
+        center(ui, pos2(x, y + 118.), "Open 3D model", strong(24.), TEXT);
         center(
             ui,
             pos2(x, y + 154.),
-            "FBX, GLB oder glTF hier ablegen",
+            "Drop a 3D model here",
             font(15.),
             SOFT,
         );
@@ -409,7 +419,7 @@ impl App {
             "browse",
             center_rect(pos2(x, y + 219.), 163., 41.),
             icon::FOLDER_OPEN,
-            "Datei wählen",
+            "Choose file",
         )
         .clicked()
         {
@@ -483,13 +493,7 @@ impl App {
             box_fill(ui, r, 0, Color32::from_rgba_unmultiplied(8, 21, 24, 217));
             outline(ui, r.shrink(12.), 12, TEAL);
             glyph(ui, pos2(x, y - 37.), icon::FILE_ARROW_DOWN, 43., TEAL);
-            center(
-                ui,
-                pos2(x, y + 14.),
-                "Modell hier ablegen",
-                strong(22.),
-                TEXT,
-            );
+            center(ui, pos2(x, y + 14.), "Drop model here", strong(22.), TEXT);
             center(
                 ui,
                 pos2(x, y + 50.),
@@ -503,7 +507,7 @@ impl App {
         if self.help {
             let response = egui::Modal::new(egui::Id::new("help_dialog")).show(ctx, |ui| {
                 ui.set_width(458.);
-                ui.heading("Bedienung");
+                ui.heading("Controls");
                 ui.add_space(5.);
                 egui::ScrollArea::vertical()
                     .max_height((ctx.content_rect().height() - 150.).max(130.))
@@ -511,24 +515,24 @@ impl App {
                         ui.spacing_mut().interact_size.y = 21.;
                         egui::Grid::new("keys").spacing([24., 7.]).show(ui, |ui| {
                             for (key, action) in [
-                                ("Strg+O", "Modell öffnen"),
-                                ("Strg+Umschalt+O", "Ordner öffnen"),
-                                ("Bild ↑ / Bild ↓", "Datei im Ordner wechseln"),
-                                ("Linke Maustaste", "Modell drehen"),
-                                ("Rechte / mittlere Maustaste", "Verschieben"),
-                                ("Mausrad", "Zum Mauszeiger zoomen"),
-                                ("Doppelklick", "Drehpunkt setzen"),
-                                ("F / R", "Einpassen / Ansicht zurücksetzen"),
-                                ("1 / 3 / 7", "Vorne / rechts / oben"),
-                                ("O / T", "Projektion / automatische Drehung"),
-                                ("G / W / B", "Raster / Drahtgitter / Skelett"),
-                                ("Leertaste", "Abspielen oder pausieren"),
-                                ("↑ / ↓", "Animation wechseln"),
-                                ("← / →", "Ein Bild zurück oder vor"),
-                                ("Pos1 / Ende / L", "Anfang / Ende / Schleife"),
-                                ("Strg+S", "Ansicht als PNG speichern"),
-                                ("Strg+Umschalt+S", "Analyse als JSON speichern"),
-                                ("F5 / Tab / F11", "Neu laden / Seitenleiste / nur Modell"),
+                                ("Ctrl+O", "Open model"),
+                                ("Ctrl+Shift+O", "Open folder"),
+                                ("Page Up / Page Down", "Switch file in folder"),
+                                ("Left mouse button", "Orbit model"),
+                                ("Right / middle button", "Pan"),
+                                ("Scroll wheel", "Zoom to pointer"),
+                                ("Double-click", "Set orbit center"),
+                                ("F / R", "Fit model / reset view"),
+                                ("1 / 3 / 7", "Front / right / top"),
+                                ("O / T", "Projection / auto-rotate"),
+                                ("G / W / B", "Grid / wireframe / skeleton"),
+                                ("Space", "Play or pause"),
+                                ("↑ / ↓", "Switch animation"),
+                                ("← / →", "Step back or forward"),
+                                ("Home / End / L", "First frame / last frame / loop"),
+                                ("Ctrl+S", "Save view as PNG"),
+                                ("Ctrl+Shift+S", "Save scan as JSON"),
+                                ("F5 / Tab / F11", "Reload / sidebar / model only"),
                             ] {
                                 ui.label(egui::RichText::new(key).color(TEAL).font(strong(13.5)));
                                 ui.label(action);
@@ -537,7 +541,7 @@ impl App {
                         });
                     });
                 ui.add_space(6.);
-                if ui.button("Schließen").clicked() {
+                if ui.button("Close").clicked() {
                     ui.close();
                 }
             });
@@ -556,7 +560,7 @@ impl App {
                         ui.label(err);
                     });
                 ui.add_space(8.);
-                if ui.button("Schließen").clicked() {
+                if ui.button("Close").clicked() {
                     ui.close();
                 }
             });

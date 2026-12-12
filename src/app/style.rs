@@ -256,12 +256,12 @@ pub fn number(n: usize) -> String {
     let mut i = s.len();
     while i > 3 {
         i -= 3;
-        s.insert(i, '.');
+        s.insert(i, ',');
     }
     s
 }
 pub fn decimal(n: f64, digits: usize) -> String {
-    format!("{n:.digits$}").replace('.', ",")
+    format!("{n:.digits$}")
 }
 pub fn bytes(n: u64) -> String {
     if n >= 1_000_000 {

@@ -60,12 +60,12 @@ impl Options {
                 && self.zoom.is_finite()
                 && self.zoom > 0.
                 && self.time.is_finite(),
-            "Ungültige Bildgröße, Zeit oder Zoomstufe."
+            "Invalid image size, time or zoom."
         );
         if let Some(path) = &self.output {
             ensure!(
                 model::extension(path) == "png",
-                "Die Bilddatei benötigt die Endung .png."
+                "The output file must end in .png."
             );
         }
         Ok(())
@@ -187,7 +187,7 @@ impl Document {
                                 .ok()
                                 .filter(|&i| i < model.clips.len())
                         })
-                        .with_context(|| format!("Animation „{name}“ fehlt"))?,
+                        .with_context(|| format!("Animation “{name}” not found"))?,
                 )
             }
         } else {
@@ -298,7 +298,7 @@ impl App {
             egui::ColorImage::from_rgba_unmultiplied([128, 128], &crate::logo::rgba(128, false)),
             egui::TextureOptions::LINEAR,
         );
-        let renderer = Renderer::new(cc.gl.as_deref().context("OpenGL ist nicht verfügbar.")?)?;
+        let renderer = Renderer::new(cc.gl.as_deref().context("OpenGL is unavailable.")?)?;
         let mut app = Self {
             options,
             output_error,
@@ -337,7 +337,7 @@ impl App {
             {
                 app.open(path);
             } else if app.options.output.is_some() {
-                bail!("Kein Modell zum Rendern gefunden.")
+                bail!("No model found to render.")
             }
         }
         Ok(app)
@@ -348,13 +348,12 @@ impl App {
             if let Some(file) = models_in(&path).into_iter().next() {
                 path = file
             } else {
-                self.error =
-                    Some("Dieser Ordner enthält keine FBX-, GLB- oder glTF-Dateien.".into());
+                self.error = Some("No supported models in this folder.".into());
                 return;
             }
         }
         self.importer.generation += 1;
-        self.progress = ("Datei öffnen".into(), 0.);
+        self.progress = ("Opening file".into(), 0.);
         self.error = None;
         self.loading = Some(path.clone());
         if self
@@ -364,7 +363,7 @@ impl App {
             .is_err()
         {
             self.loading = None;
-            self.error = Some("Import-Prozess beendet. Bitte RustView neu starten.".into());
+            self.error = Some("Importer stopped. Restart RustView to continue.".into());
         }
     }
 
@@ -438,7 +437,7 @@ impl App {
                 if b.valid() {
                     doc.camera.fit(b);
                 } else {
-                    self.error = Some(format!("Mesh „{name}“ fehlt"));
+                    self.error = Some(format!("Mesh “{name}” not found"));
                 }
             }
             doc.camera.distance /= self.options.zoom;
@@ -527,7 +526,7 @@ impl App {
                 if self.options.output.is_none() && self.error.is_none() {
                     self.toast = Some((
                         Instant::now(),
-                        format!("Bild gespeichert · {}", model::filename(&c.path)),
+                        format!("Image saved · {}", model::filename(&c.path)),
                     ));
                 }
                 self.capture = None;
@@ -548,7 +547,7 @@ impl eframe::App for App {
                 result => {
                     if let Err(e) = result {
                         *self.output_error.lock().unwrap() =
-                            Some(format!("UI-Test · Schritt {}: {e:#}", smoke.stage));
+                            Some(format!("UI test · Step {} · {e:#}", smoke.stage));
                     }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }

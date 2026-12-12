@@ -62,12 +62,12 @@ fn resolve_declarations(source: &g::json::Root, output: &mut g::json::Root) -> R
                 let decl = output
                     .accessors
                     .get(prev.value())
-                    .context("Ungültiger Draco-Accessor")?;
+                    .context("Invalid Draco accessor")?;
                 if decl.buffer_view.is_none() && decl.sparse.is_none() {
                     output.accessors[prev.value()] = output
                         .accessors
                         .get(new.value())
-                        .context("Draco-Daten fehlen")?
+                        .context("Missing Draco data")?
                         .clone();
                 }
             }
@@ -96,11 +96,11 @@ fn unpack(
     // Import resolves both variants of meshopt into the declared buffer views.
     let data = unpad_rotations(source, data)?;
     let mut import = codec::import_slice_with_options(&data, &options)
-        .context("Komprimierte glTF-Geometrie konnte nicht gelesen werden")?;
+        .context("Could not read compressed glTF geometry")?;
     if draco {
         import
             .decompress_in_place()
-            .context("Draco-Dekompression fehlgeschlagen")?;
+            .context("Could not decompress Draco geometry")?;
     }
     let mut root = serde_json::from_slice(&import.document().to_json_bytes()?)?;
     if draco {
@@ -144,7 +144,7 @@ pub(super) fn read(path: &Path, data: &[u8]) -> Result<(g::Document, Vec<Vec<u8>
             let id = value["source"]
                 .as_u64()
                 .and_then(|i| u32::try_from(i).ok())
-                .context("Ungültiger Bildverweis")?;
+                .context("Invalid image reference")?;
             texture.source = g::json::Index::new(id);
         }
     }
@@ -157,7 +157,7 @@ pub(super) fn read(path: &Path, data: &[u8]) -> Result<(g::Document, Vec<Vec<u8>
     for name in &root.extensions_required {
         ensure!(
             g::json::extensions::ENABLED_EXTENSIONS.contains(&name.as_str()),
-            "Die benötigte glTF-Erweiterung {name} wird nicht unterstützt."
+            "Unsupported required glTF extension {name}."
         );
     }
     let doc = g::Document::from_json(root)?;
@@ -166,9 +166,10 @@ pub(super) fn read(path: &Path, data: &[u8]) -> Result<(g::Document, Vec<Vec<u8>
     } else {
         doc.buffers()
             .map(|b| match b.source() {
-                g::buffer::Source::Bin => {
-                    bin.take().map(Cow::into_owned).context("Binärdaten fehlen")
-                }
+                g::buffer::Source::Bin => bin
+                    .take()
+                    .map(Cow::into_owned)
+                    .context("Missing binary data"),
                 g::buffer::Source::Uri(uri) => images::read_uri(path, uri),
             })
             .collect::<Result<Vec<_>>>()?
@@ -178,7 +179,7 @@ pub(super) fn read(path: &Path, data: &[u8]) -> Result<(g::Document, Vec<Vec<u8>
             buffers
                 .get(b.index())
                 .is_some_and(|bytes| bytes.len() >= b.length()),
-            "Binärpuffer {} ist zu kurz.",
+            "Binary buffer {} is too short.",
             b.index()
         );
     }

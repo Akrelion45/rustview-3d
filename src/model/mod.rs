@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const CHANNELS: [&str; 7] = [
-    "Basisfarbe",
-    "Normalen",
-    "Rauheit",
-    "Metall",
-    "Okklusion",
-    "Emission",
-    "Deckkraft",
+    "Base color",
+    "Normals",
+    "Roughness",
+    "Metalness",
+    "Occlusion",
+    "Emissive",
+    "Opacity",
 ];
 pub const COLOR: usize = 0;
 pub const NORMAL: usize = 1;
@@ -82,7 +82,7 @@ pub struct Material {
 impl Default for Material {
     fn default() -> Self {
         Self {
-            name: "Standard".into(),
+            name: "Default".into(),
             base: Vec4::ONE,
             emissive: Vec3::ZERO,
             metallic: 0.,
@@ -322,7 +322,7 @@ pub fn filename(path: &Path) -> String {
 pub fn list_models(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     for entry in std::fs::read_dir(dir)
-        .with_context(|| format!("Ordner {} ist nicht lesbar", dir.display()))?
+        .with_context(|| format!("Could not read folder {}", dir.display()))?
     {
         let path = entry?.path();
         if supported(&path) && path.is_file() {
@@ -335,10 +335,7 @@ pub fn list_models(dir: &Path) -> Result<Vec<PathBuf>> {
 
 pub fn scan_dir(dir: &Path) -> Result<(Value, usize)> {
     let files = list_models(dir)?;
-    ensure!(
-        !files.is_empty(),
-        "Keine FBX-, GLB- oder glTF-Dateien im Ordner."
-    );
+    ensure!(!files.is_empty(), "No supported models in the folder.");
     let mut failures = 0;
     let mut warnings = 0;
     let mut reports = Vec::with_capacity(files.len());
@@ -377,23 +374,23 @@ fn label(name: &str, fallback: &str, index: usize) -> String {
 impl Model {
     pub fn open(path: &Path, progress: Progress<'_>) -> Result<Self> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            progress("Datei lesen", 0.02);
-            ensure!(supported(path), "Unterstützt werden FBX, GLB und glTF.");
+            progress("Reading file", 0.02);
+            ensure!(supported(path), "Unsupported model format.");
             let data = std::fs::read(path)
-                .with_context(|| format!("{} lässt sich nicht lesen", path.display()))?;
-            ensure!(!data.is_empty(), "Die Datei ist leer.");
-            progress("Szene analysieren", 0.08);
+                .with_context(|| format!("Could not read {}", path.display()))?;
+            ensure!(!data.is_empty(), "The file is empty.");
+            progress("Inspecting scene", 0.08);
             let mut model = match extension(path).as_str() {
                 "fbx" => fbx::read(path, &data, progress)?,
                 "glb" | "gltf" => gltf::read(path, &data, progress)?,
-                _ => bail!("Unbekanntes Format"),
+                _ => bail!("Unknown format"),
             };
             drop(data);
-            progress("Geometrie prüfen", 0.92);
+            progress("Checking geometry", 0.92);
             let scene = &model.scene;
             ensure!(
                 !scene.sections.is_empty() || scene.bones() > 0,
-                "Die Datei enthält keine darstellbaren Dreiecke oder Knochen."
+                "No triangles or bones to display."
             );
             for section in &scene.sections {
                 ensure!(
@@ -401,14 +398,14 @@ impl Model {
                         .indices
                         .iter()
                         .all(|&i| (i as usize) < section.vertices.len()),
-                    "Ungültiger Dreiecksindex."
+                    "Invalid triangle index."
                 );
                 ensure!(
                     section
                         .vertices
                         .iter()
                         .all(|v| Vec3::from(v.position).is_finite()),
-                    "Ungültige Koordinaten."
+                    "Invalid vertex coordinates."
                 );
             }
             ensure!(
@@ -417,25 +414,22 @@ impl Model {
                     .iter()
                     .flatten()
                     .all(|s| s.image < scene.images.len())),
-                "Ungültiger Texturverweis."
+                "Invalid texture reference."
             );
             model.rest = Arc::new(model.sample_inner(None, 0.)?);
             model.bounds = model.rest.bounds(scene, |_| true);
-            ensure!(
-                model.bounds.valid(),
-                "Keine gültigen Modellgrenzen gefunden."
-            );
-            progress("Grafik vorbereiten", 0.97);
+            ensure!(model.bounds.valid(), "Could not determine model bounds.");
+            progress("Preparing graphics", 0.97);
             Ok(model)
         }))
-        .map_err(|_| anyhow::anyhow!("Ungültige oder nicht unterstützte Modelldaten."))?
+        .map_err(|_| anyhow::anyhow!("Invalid or unsupported model data."))?
     }
 
     pub fn sample(&self, clip: Option<usize>, time: f64) -> Result<Arc<Pose>> {
         let Some(i) = clip else {
             return Ok(self.rest.clone());
         };
-        let duration = self.clips.get(i).context("Ungültige Animation")?.duration;
+        let duration = self.clips.get(i).context("Invalid animation")?.duration;
         Ok(Arc::new(self.sample_inner(clip, time.clamp(0., duration))?))
     }
 

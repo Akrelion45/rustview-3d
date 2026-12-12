@@ -1,78 +1,78 @@
 # RustView
 
-Ein kompakter 3D-Viewer für FBX, GLB und glTF 2.0. RustView lädt Modelle lokal, zeigt die Geometrie und Materialien an und spielt eingebettete Animationen ab. Die Oberfläche ist auf Deutsch.
+A lightweight desktop viewer for FBX, GLB and glTF 2.0, built in Rust. Open a file, inspect its meshes and textures, and play embedded animations. Models stay on your machine.
 
-![RustView mit dem animierten Testmodell Flex](docs/RustView.png)
+![RustView showing the Bend animation of the included Flex model](docs/RustView.png)
 
-## Schnellstart
+## Open a model
 
-Unter Windows öffnet ein Doppelklick auf **RustView.exe** das erste Modell im Programmordner. Ist dort keines, sucht RustView im Arbeitsordner. Über **Öffnen** oder per Drag-and-drop lässt sich jederzeit eine Datei auswählen. Wenn ein Ordner geöffnet wird, erscheinen seine Modelle alphabetisch in der Dateiliste.
+On Windows, start **RustView.exe** and drop a file or folder into the window. You can also use **Open** or press **Ctrl+O**. On startup, RustView looks for supported files next to the executable, then in the working directory. It opens the first model in alphabetical order.
 
-Ein animiertes Modell startet mit dem ersten Clip. Wähle rechts eine andere Animation aus oder ziehe den Abspielkopf an die gewünschte Stelle. Über die Figur neben **Animationen** gelangst du zur Ruhepose. Bei statischen Modellen schaltet die Leertaste die automatische Drehung ein und aus.
+Try [Flex.fbx](tests/fixtures/Flex.fbx) and [Flex.glb](tests/fixtures/Flex.glb) to compare the same animated object across formats. Use **Page Up** and **Page Down** to cycle between files in the folder.
 
-Zum Ausprobieren liegen zwei Versionen desselben animierten Modells in [tests/fixtures](tests/fixtures). Ziehe **Flex.fbx** oder **Flex.glb** auf das Fenster. Mit **Bild ↑** und **Bild ↓** kannst du zwischen den Formaten wechseln.
+The first animation plays automatically. Select another clip on the right, drag the playhead to scrub, or step through the animation one frame at a time. Click the figure next to **Animations** for the rest pose. On a static model, **Space** toggles the turntable.
 
-## Modell untersuchen
+## Inspect a scene
 
-- **Modell** zeigt Abmessungen in Metern, Geometrie, Knochen, Materialien und Animationen. Die Maße beziehen sich auf die Ruhepose.
-- **Szene** zeigt bei mehrteiligen Modellen und Skeletten die Meshes und die Hierarchie. Einzelne Teile lassen sich ausblenden oder fokussieren.
-- **Materialien** zeigt Texturen mit Auflösung und Kanalzuordnung. Fehlende Bilder meldet der Viewer über das Warnsymbol in der Statusleiste.
-- **Ansicht** bietet Material-, Ton-, Basisfarben- und Normalendarstellung sowie Drahtgitter und Skelett. Der Export speichert ein PNG oder die Modellanalyse als JSON.
+- **Model** shows rest dimensions in meters, geometry counts, bones, materials and animation clips.
+- **Scene** lets you find, hide and frame individual meshes or inspect the skeleton. It appears for models with multiple meshes or bones.
+- **Materials** shows texture previews, resolutions and channel assignments. Hover over the warning icon in the status bar to see any load errors.
+- **View controls** switch between material, clay, base color and normals. Toggle the wireframe or skeleton, adjust the lighting, then save a PNG or a JSON report.
 
-Bei FBX zählt RustView die Kontrollpunkte, bei glTF die Positionswerte der dargestellten Mesh-Primitiven. Trennungen an Material- oder UV-Grenzen können die Vertexzahl erhöhen. Die Dreieckszahl bezieht sich auf die triangulierte Geometrie. Instanzen werden pro sichtbarem Szenenknoten gezählt.
+RustView counts FBX control points and glTF positions per mesh primitive. UV seams and material boundaries can increase the vertex count. The triangle count reflects triangulated geometry. Mesh instances are counted once per scene node.
 
-## Steuerung
+## Controls
 
-| Eingabe | Funktion |
+| Input | Action |
 | --- | --- |
-| Linke Maustaste ziehen | Drehen |
-| Rechte oder mittlere Maustaste ziehen | Verschieben |
-| Mausrad · Doppelklick | Zum Mauszeiger zoomen · Drehpunkt auf Oberfläche setzen |
-| F · R | Einpassen · Ansicht zurücksetzen |
-| 1 · 3 · 7 | Vorne · rechts · oben |
-| O · T | Projektion wechseln · automatisch drehen |
-| G · W · B | Raster · Drahtgitter · Knochen |
-| Leertaste · L | Wiedergabe oder Pause · Schleife |
-| ↑ / ↓ · ← / → | Clip wechseln · ein Bild zurück oder vor |
-| Pos1 · Ende | Anfang · Ende des Clips |
-| Strg+O · Strg+Umschalt+O | Datei · Ordner öffnen |
-| Bild ↑ / Bild ↓ · F5 | Datei wechseln · neu laden |
-| Strg+S · Strg+Umschalt+S | PNG · JSON speichern |
-| Tab · F11 · F1 | Seitenleiste · Modellansicht · Hilfe |
+| Left drag | Orbit |
+| Right or middle drag | Pan |
+| Scroll wheel · Double-click | Zoom to the pointer · Set the orbit center on a surface |
+| F · R | Fit visible parts · Reset the view |
+| 1 · 3 · 7 | Front · Right · Top |
+| O · T | Switch projection · Toggle turntable |
+| G · W · B | Grid · Wireframe · Skeleton |
+| Space · L | Play or pause · Loop |
+| ↑ / ↓ · ← / → | Switch clips · Step one frame |
+| Home · End | First frame · Last frame |
+| Ctrl+O · Ctrl+Shift+O | Open file · Open folder |
+| Page Up / Page Down · F5 | Switch file · Reload |
+| Ctrl+S · Ctrl+Shift+S | Save PNG · Save JSON |
+| Tab · F11 · F1 | Sidebar · Model only · Controls |
 
-## Aus dem Quellcode starten
+## Build from source
 
-Benötigt werden Rust 1.90 oder neuer, ein C-Compiler für ufbx und für die 3D-Ansicht eine Grafikumgebung mit OpenGL 3.3. Für Windows x64 eignet sich die MSVC-Toolchain mit den Visual Studio C++ Build Tools und einem Windows SDK. Blender wird zum Ausführen und Testen nicht benötigt.
+Use Rust 1.90 or later, a C compiler for ufbx and a graphics driver with OpenGL 3.3 support. On Windows x64, install the MSVC Rust toolchain, Visual Studio C++ Build Tools and a Windows SDK. The viewer and its tests run without Blender.
 
 ```powershell
 cargo build --release --locked
 .\target\release\rustview.exe .\tests\fixtures\Flex.glb
 ```
 
-### Portables Windows-Paket
+### Portable Windows build
 
-Für den portablen x64-Build wird zusätzlich Python 3.9 oder neuer mit der Standardbibliothek benötigt. Schließe eine laufende Kopie von RustView im Projektordner, bevor du den Paketbau startest.
+The optional packaging script uses Python 3.9 or later and its standard library. Close the copy of RustView in the project folder before replacing it.
 
 ```powershell
 python .\scripts\package_windows.py
 ```
 
-Das Skript erzeugt **RustView.exe** und **RustView-Windows-x64.zip** im Projektordner. Die EXE enthält die C-Laufzeit. Das ZIP enthält außerdem diese Anleitung, die Flex-Beispiele und Lizenzhinweise. Beim Packen werden nur fest aufgeführte Dateien übernommen.
+This builds **RustView.exe** with the C runtime linked statically and creates **RustView-Windows-x64.zip**. The archive includes the viewer, this guide, both Flex examples and license notices. The script packages an explicit list of files.
 
-## Kommandozeile
+## Command line
 
-Die Analyse funktioniert auch ohne Grafikfenster. Unter Windows wartet PowerShell mit `| Out-Null` auf den Abschluss der GUI-Anwendung.
+Scanning runs without a graphics window. When invoking the Windows GUI executable in PowerShell, piping to `Out-Null` makes the shell wait for completion.
 
 ```powershell
 $viewer = ".\target\release\rustview.exe"
 & $viewer --scan .\tests\fixtures\Flex.fbx .\target\Flex.json | Out-Null
-& $viewer --scan .\tests\fixtures .\target\Ordner.scan.json | Out-Null
-& $viewer .\tests\fixtures\Flex.glb --clip Biegen --time 0.5 --only-model --screenshot .\target\Flex.png | Out-Null
+& $viewer --scan .\tests\fixtures .\target\Folder.scan.json | Out-Null
+& $viewer .\tests\fixtures\Flex.glb --clip Bend --time 0.5 --only-model --screenshot .\target\Flex.png | Out-Null
 ```
 
-Der Ordnerscan prüft alle unterstützten Dateien direkt im gewählten Ordner. Der Bericht enthält eine Zusammenfassung und die Ergebnisse je Datei. Fehlerhafte Dateien erhalten einen eigenen Fehlereintrag. Die übrigen werden weiter geprüft. Der Prozess endet mit Code 1, wenn mindestens eine Datei nicht geöffnet werden konnte. Hinweise auf fehlende Texturen zählen als Warnungen. Alle Indizes in den JSON-Verweisen auf Meshes, Materialien und Bilder beginnen bei 0.
+A folder scan processes supported files in that directory without descending into subfolders. The JSON contains a summary and one entry per file. A file that fails to load gets an error entry. The scan continues and exits with code 1 if any file failed. Missing textures generate warnings. Mesh, material and image indices are zero-based.
 
-`--clip` akzeptiert den genauen Namen, einen Index ab 0 oder `rest` für die Ruhepose. `--time` wird in Sekunden angegeben. Für Bilder stehen `--front`, `--zoom 1.5`, `--focus Meshname`, `--bones`, `--wire` und `--size 1280x800` zur Verfügung. Die Fenstergröße hängt von Bildschirm und Skalierung ab. Ein Screenshot benötigt eine grafische Sitzung.
+`--clip` takes an exact clip name, a zero-based index or `rest`. `--time` is measured in seconds. Other options include `--front`, `--zoom 1.5`, `--focus MeshName`, `--bones`, `--wire` and `--size 1280x800`. Screenshots require a graphical session. Window dimensions depend on display size and scaling.
 
 ## Tests
 
@@ -82,11 +82,9 @@ cargo clippy --locked --release --all-features --all-targets -- -D warnings
 cargo test --locked --release
 ```
 
-Unter [tests/fixtures](tests/fixtures) liegt das eigene Testmodell **Flex** als FBX und GLB mit sechs Knochen und zwei Clips. Die Tests vergleichen für beide Formate zehn Posen mit den in Blender gemessenen Geometriegrenzen.
+The [Flex fixtures](tests/fixtures) have six bones and two clips. The tests compare the bounding boxes of ten poses in each of five exports with measurements from Blender. The Draco and Meshopt versions use measurements from the corresponding reimported file to account for lossy compression. All 50 comparisons use a tolerance of 0.01 mm.
 
-Für die Varianten mit Draco und Meshopt wurden die Grenzen nach dem erneuten Import der komprimierten Dateien in Blender gemessen. Die Toleranz beträgt für jede der 50 Posen 0,01 mm.
-
-Ein optionaler Test bedient die Anwendung im eigenen Fenster und schreibt Kontrollbilder nach `target/`.
+An optional test drives the application's own window and writes screenshots to `target/`. Run it at the default window size on a display with at least 1360 × 860 logical pixels of usable space.
 
 ```powershell
 $env:RUSTVIEW_SMOKE = "1"
@@ -97,10 +95,12 @@ try {
 }
 ```
 
-## Hinweise
+## Format notes
 
-Die glTF-Unterstützung umfasst Draco, Meshopt (EXT und KHR), quantisierte Meshes, Morph-Targets und WebP-Texturen. RustView zeigt bei mehreren glTF-Szenen die Standardszene und wertet die ersten beiden UV-Sets aus. Externe Texturen und Binärdaten müssen lokal vorliegen. Dateien mit zwingend erforderlichen BasisU-/KTX2-Texturen werden derzeit nicht unterstützt.
+The glTF importer supports Draco, Meshopt (EXT and KHR), quantized attributes, morph targets and WebP textures. It shows the default scene and uses up to two UV sets. External buffers and textures must be available locally. Files that require BasisU/KTX2 textures are currently unsupported.
 
-Die Studiobeleuchtung und die Zuordnung nicht standardisierter FBX-Materialeigenschaften können sich vom Quellprogramm unterscheiden. Transparenz in FBX-Farbtexturen wird als Alphamaske ausgewertet.
+Studio lighting and nonstandard FBX material properties can differ from the authoring application. RustView treats transparency in FBX base color textures as a cutout mask.
 
-Zum Einsatz kommen unter anderem [ufbx](https://github.com/ufbx/ufbx), [gltf-rs](https://github.com/gltf-rs/gltf), [egui](https://github.com/emilk/egui) und [Phosphor Icons](https://phosphoricons.com/). RustView und die Flex-Testdateien stehen unter der [MIT-Lizenz](LICENSE).
+## License
+
+RustView and the Flex examples are available under the [MIT license](LICENSE). The viewer uses [ufbx](https://github.com/ufbx/ufbx), [gltf-rs](https://github.com/gltf-rs/gltf), [draco-gltf](https://github.com/Filyus/draco-rust), [egui](https://github.com/emilk/egui) and [Phosphor Icons](https://phosphoricons.com/), among other projects.

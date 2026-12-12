@@ -223,7 +223,7 @@ impl Renderer {
             ctx.active_texture(gl::TEXTURE0);
             let error = ctx.get_error();
             if error != gl::NO_ERROR && self.error.is_none() {
-                self.error = Some(format!("OpenGL-Fehler 0x{error:x}"));
+                self.error = Some(format!("OpenGL error 0x{error:x}"));
             }
         }
     }

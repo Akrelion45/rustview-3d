@@ -105,9 +105,9 @@ fn read_material(m: g::Material<'_>) -> Material {
 }
 
 fn triangulate(mode: Mode, indices: Vec<u32>) -> Result<Vec<u32>> {
-    ensure!(indices.len() >= 3, "Zu wenige Indizes.");
+    ensure!(indices.len() >= 3, "Too few indices.");
     if mode == Mode::Triangles {
-        ensure!(indices.len().is_multiple_of(3), "Unvollständige Dreiecke.");
+        ensure!(indices.len().is_multiple_of(3), "Incomplete triangles.");
         return Ok(indices);
     }
     let mut out = Vec::with_capacity((indices.len() - 2) * 3);
@@ -147,14 +147,13 @@ where
 {
     ensure!(
         accessor.dimensions().multiplicity() == N,
-        "Falsche Vektorgröße."
+        "Incorrect vector size."
     );
     let data = |b: g::Buffer<'_>| buffers.get(b.index()).map(Vec::as_slice);
     let norm = accessor.normalized();
     macro_rules! integer {
         ($ty:ty) => {{
-            let values =
-                Iter::<[$ty; N]>::new(accessor, data).context("Ungültige Ganzzahldaten")?;
+            let values = Iter::<[$ty; N]>::new(accessor, data).context("Invalid integer data")?;
             Box::new(values.map(move |v| {
                 v.map(|x| {
                     if norm {
@@ -168,13 +167,13 @@ where
     }
     Ok(match accessor.data_type() {
         DataType::F32 => {
-            Box::new(Iter::<[f32; N]>::new(accessor, data).context("Ungültige Vektordaten")?)
+            Box::new(Iter::<[f32; N]>::new(accessor, data).context("Invalid vector data")?)
         }
         DataType::I8 => integer!(i8),
         DataType::U8 => integer!(u8),
         DataType::I16 => integer!(i16),
         DataType::U16 => integer!(u16),
-        _ => bail!("Nicht unterstützter Datentyp für Vertex-Attribute."),
+        _ => bail!("Unsupported vertex attribute type."),
     })
 }
 
@@ -219,12 +218,13 @@ fn read_mesh(
         ) {
             scene
                 .warnings
-                .push(format!("{} – Punkte oder Linien übersprungen", meta.name));
+                .push(format!("{} · Skipped point or line primitives", meta.name));
             continue;
         }
         let reader = p.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
         let positions = vectors::<3>(
-            p.get(&Semantic::Positions).context("POSITION fehlt.")?,
+            p.get(&Semantic::Positions)
+                .context("Missing POSITION attribute.")?,
             buffers,
         )?;
         let mut vertices: Vec<_> = positions
@@ -237,7 +237,7 @@ fn read_mesh(
         let indices = if p.indices().is_some() {
             reader
                 .read_indices()
-                .context("Indizes fehlen")?
+                .context("Missing indices")?
                 .into_u32()
                 .collect()
         } else {
@@ -246,24 +246,21 @@ fn read_mesh(
         let mut indices = triangulate(p.mode(), indices)?;
         ensure!(
             indices.iter().all(|&i| (i as usize) < vertices.len()),
-            "Mesh {} enthält falsche Indizes.",
+            "Mesh {} contains invalid indices.",
             meta.name
         );
         let normals = p.get(&Semantic::Normals);
         let has_normals = normals.is_some();
         if let Some(accessor) = normals {
             let normals = vectors::<3>(accessor, buffers)?;
-            ensure!(normals.len() == vertices.len(), "Unvollständige Normalen.");
+            ensure!(normals.len() == vertices.len(), "Incomplete normals.");
             for (v, a) in vertices.iter_mut().zip(normals) {
                 v.normal = a;
             }
         }
         if let Some(accessor) = p.get(&Semantic::Tangents) {
             let tangents = vectors::<4>(accessor, buffers)?;
-            ensure!(
-                tangents.len() == vertices.len(),
-                "Unvollständige Tangenten."
-            );
+            ensure!(tangents.len() == vertices.len(), "Incomplete tangents.");
             for (v, a) in vertices.iter_mut().zip(tangents) {
                 v.tangent = a;
             }
@@ -276,7 +273,7 @@ fn read_mesh(
         for set in 0..2 {
             if let Some(accessor) = p.get(&Semantic::TexCoords(set)) {
                 let coords = vectors::<2>(accessor, buffers)?;
-                ensure!(coords.len() == vertices.len(), "Unvollständige UV-Daten.");
+                ensure!(coords.len() == vertices.len(), "Incomplete UVs.");
                 meta.uv_sets = meta.uv_sets.max(set as usize + 1);
                 for (v, a) in vertices.iter_mut().zip(coords) {
                     let i = 2 * set as usize;
@@ -291,18 +288,18 @@ fn read_mesh(
                 let Some(ids) = reader.read_joints(set) else {
                     break;
                 };
-                let weights = reader.read_weights(set).context("Knochengewichte fehlen")?;
+                let weights = reader.read_weights(set).context("Missing joint weights")?;
                 let data = ids.into_u16().zip(weights.into_f32()).collect::<Vec<_>>();
-                ensure!(data.len() == vertices.len(), "Unvollständige Skin-Daten.");
+                ensure!(data.len() == vertices.len(), "Incomplete skin data.");
                 sets.push(data);
             }
-            ensure!(!sets.is_empty(), "Skin ohne JOINTS_0.");
+            ensure!(!sets.is_empty(), "Missing JOINTS_0 on a skinned mesh.");
             for (k, v) in vertices.iter_mut().enumerate() {
                 let mut weights = Vec::with_capacity(sets.len() * 4);
                 for s in &sets {
                     for (id, w) in s[k].0.into_iter().zip(s[k].1) {
                         if w > 0. {
-                            ensure!((id as usize) < joints.len(), "Ungültige Knochenreferenz.");
+                            ensure!((id as usize) < joints.len(), "Invalid joint reference.");
                             weights.push((joints.start + id as usize, w));
                         }
                     }
@@ -327,7 +324,7 @@ fn read_mesh(
             for a in [&shape.positions, &shape.normals, &shape.tangents] {
                 ensure!(
                     a.is_empty() || a.len() == vertices.len(),
-                    "Unvollständiger Morph-Target."
+                    "Incomplete morph target."
                 );
             }
             shapes.push(shape);
@@ -372,8 +369,7 @@ fn read_mesh(
 }
 
 pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<Model> {
-    let (doc, buffers) =
-        buffers::read(path, data).context("Ungültige oder nicht unterstützte glTF-Datei")?;
+    let (doc, buffers) = buffers::read(path, data).context("Invalid or unsupported glTF file")?;
     let creator = doc.as_json().asset.generator.clone().unwrap_or_default();
     let format = format!(
         "{} · glTF {}",
@@ -383,12 +379,12 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
     for view in doc.views() {
         ensure!(
             view.offset().saturating_add(view.length()) <= buffers[view.buffer().index()].len(),
-            "Pufferbereich {} liegt außerhalb der Datei.",
+            "Buffer view {} lies outside the file.",
             view.index()
         );
     }
     for accessor in doc.accessors() {
-        ensure!(accessor.count() > 0, "Leerer Datenbereich.");
+        ensure!(accessor.count() > 0, "Empty accessor.");
         if let Some(sparse) = accessor.sparse() {
             let count = sparse.count();
             let indices = sparse.indices();
@@ -404,7 +400,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
                     && accessor.count().saturating_mul(accessor.size()) <= 2 * 1024 * 1024 * 1024
                     && fits(indices.offset(), width, indices.view())
                     && fits(values.offset(), accessor.size(), values.view()),
-                "Unvollständiger Sparse-Accessor {}.",
+                "Incomplete sparse accessor {}.",
                 accessor.index()
             );
             let v = indices.view();
@@ -418,7 +414,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
                 let idx = u32::from_le_bytes(raw) as usize;
                 ensure!(
                     idx < accessor.count() && last.is_none_or(|i| i < idx),
-                    "Ungültiger Sparse-Index im Datenbereich {}.",
+                    "Invalid sparse index in accessor {}.",
                     accessor.index()
                 );
                 last = Some(idx);
@@ -433,12 +429,12 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
                         .saturating_add(stride.saturating_mul(accessor.count() - 1))
                         .saturating_add(accessor.size())
                         <= v.length(),
-                "Ungültiger Datenbereich {}.",
+                "Invalid accessor {}.",
                 accessor.index()
             );
         }
     }
-    progress("Animationen lesen", 0.14);
+    progress("Reading animations", 0.14);
     let mut scene = Scene::default();
     let (motion, clips) = Motion::read(&doc, &buffers, &mut scene)?;
     scene.materials = doc.materials().map(read_material).collect();
@@ -449,7 +445,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
     {
         scene
             .warnings
-            .push("Nur die ersten beiden UV-Sets werden angezeigt.".into());
+            .push("Only the first two UV sets are displayed.".into());
     }
     let mut active = vec![true; doc.nodes().len()];
     if let Some(selected) = doc.default_scene().or_else(|| doc.scenes().next()) {
@@ -462,12 +458,10 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
             }
         }
         if doc.scenes().len() > 1 {
-            scene
-                .warnings
-                .push("Die Standardszene der Datei wird angezeigt.".into());
+            scene.warnings.push("Showing the default scene.".into());
         }
     }
-    progress("Meshes aufbereiten", 0.24);
+    progress("Preparing meshes", 0.24);
     for n in doc.nodes().filter(|n| active[n.index()]) {
         if let Some(mesh) = n.mesh() {
             read_mesh(&n, mesh, &buffers, &mut scene, &motion)?;
@@ -505,7 +499,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
                 }
             };
             images::Input {
-                name: label(&name, "Textur", im.index()),
+                name: label(&name, "Texture", im.index()),
                 source,
             }
         })

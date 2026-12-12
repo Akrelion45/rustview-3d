@@ -66,12 +66,15 @@ struct Channel {
 impl Channel {
     fn read(ch: g::animation::Channel<'_>, buffers: &[Vec<u8>]) -> Result<Self> {
         let reader = ch.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
-        let times: Vec<_> = reader.read_inputs().context("Zeitwerte fehlen")?.collect();
+        let times: Vec<_> = reader
+            .read_inputs()
+            .context("Missing keyframe times")?
+            .collect();
         ensure!(
             !times.is_empty()
                 && times.iter().all(|t| t.is_finite() && *t >= 0.)
                 && times.windows(2).all(|t| t[0] < t[1]),
-            "Ungültige Zeitwerte in einer Animation."
+            "Invalid animation times."
         );
         let method = ch.sampler().interpolation();
         let samples = times.len()
@@ -81,7 +84,7 @@ impl Channel {
                 1
             };
         let (width, data): (usize, Vec<f32>) =
-            match reader.read_outputs().context("Animierte Werte fehlen")? {
+            match reader.read_outputs().context("Missing animation values")? {
                 ReadOutputs::Translations(v) | ReadOutputs::Scales(v) => (3, v.flatten().collect()),
                 ReadOutputs::Rotations(v) => (4, v.into_f32().flatten().collect()),
                 ReadOutputs::MorphTargetWeights(v) => {
@@ -91,7 +94,7 @@ impl Channel {
             };
         ensure!(
             width > 0 && data.len() == samples * width && data.iter().all(|v| v.is_finite()),
-            "Ungültige Anzahl oder Werte von Keyframes."
+            "Invalid keyframe count or values."
         );
         Ok(Self {
             node: ch.target().node().index(),
@@ -168,7 +171,7 @@ impl Motion {
         scene.nodes = doc
             .nodes()
             .map(|n| Node {
-                name: label(n.name().unwrap_or(""), "Knoten", n.index()),
+                name: label(n.name().unwrap_or(""), "Node", n.index()),
                 parent: None,
                 bone: false,
             })
@@ -177,7 +180,7 @@ impl Motion {
             for c in n.children() {
                 ensure!(
                     scene.nodes[c.index()].parent.replace(n.index()).is_none(),
-                    "Knoten mit mehreren Eltern."
+                    "Node has more than one parent."
                 );
             }
         }
@@ -190,11 +193,14 @@ impl Motion {
             .collect::<Vec<_>>();
         let mut cursor = 0;
         while cursor < order.len() {
-            let node = doc.nodes().nth(order[cursor]).context("Knoten fehlt")?;
+            let node = doc.nodes().nth(order[cursor]).context("Missing node")?;
             order.extend(node.children().map(|n| n.index()));
             cursor += 1;
         }
-        ensure!(order.len() == scene.nodes.len(), "Zyklus im Szenengraphen.");
+        ensure!(
+            order.len() == scene.nodes.len(),
+            "Cycle in the scene graph."
+        );
         let mut joints = Vec::new();
         let mut skins = Vec::new();
         for skin in doc.skins() {
@@ -207,7 +213,7 @@ impl Motion {
                 ensure!(
                     bind.as_ref()
                         .is_some_and(|b| b.len() >= skin.joints().len()),
-                    "Ungültige Bindematrizen."
+                    "Invalid inverse bind matrices."
                 );
             }
             for (k, node) in skin.joints().enumerate() {

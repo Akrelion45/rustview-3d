@@ -26,11 +26,11 @@ impl App {
             dialog = dialog.set_directory(dir);
         }
         let result = if folder {
-            dialog.set_title("Modellordner öffnen").pick_folder()
+            dialog.set_title("Open model folder").pick_folder()
         } else {
             dialog
-                .set_title("3D-Modell öffnen")
-                .add_filter("3D-Modelle", &["fbx", "glb", "gltf"])
+                .set_title("Open 3D model")
+                .add_filter("3D models", &["fbx", "glb", "gltf"])
                 .add_filter("FBX", &["fbx"])
                 .add_filter("glTF", &["glb", "gltf"])
                 .pick_file()
@@ -55,17 +55,13 @@ impl App {
             .set_parent(frame)
             .set_directory(model.path.parent().unwrap_or_else(|| Path::new(".")))
             .set_file_name(filename)
-            .set_title(if report {
-                "Analyse speichern"
-            } else {
-                "Ansicht speichern"
-            })
-            .add_filter(if report { "JSON-Bericht" } else { "PNG-Bild" }, &[ext]);
+            .set_title(if report { "Save scan" } else { "Save view" })
+            .add_filter(if report { "JSON report" } else { "PNG image" }, &[ext]);
         let Some(path) = dialog.save_file() else {
             return;
         };
         if model::extension(&path) != ext {
-            self.error = Some(format!("Bitte einen Dateinamen mit .{ext} wählen."));
+            self.error = Some(format!("Choose a file name ending in .{ext}."));
             return;
         }
         if report {
@@ -76,7 +72,7 @@ impl App {
                 Ok(()) => {
                     self.toast = Some((
                         Instant::now(),
-                        format!("Analyse gespeichert · {}", model::filename(&path)),
+                        format!("Scan saved · {}", model::filename(&path)),
                     ))
                 }
                 Err(e) => self.error = Some(e.to_string()),
@@ -144,6 +140,9 @@ impl App {
             self.open(p.into());
         }
         if pressed(Key::Tab) {
+            // Tab is the viewport shortcut here. Do not also focus the first
+            // button and consume every subsequent shortcut until Escape.
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
             self.sidebar = !self.sidebar;
         }
         if self.document.is_none() || self.loading.is_some() {
@@ -257,9 +256,9 @@ impl App {
                     "open",
                     rect(x + 183., y - 17., 111., 34.),
                     icon::FOLDER_OPEN,
-                    "Öffnen",
+                    "Open",
                 );
-                if open.on_hover_text("Modell öffnen   Strg+O").clicked() {
+                if open.on_hover_text("Open model   Ctrl+O").clicked() {
                     self.browse(frame, false);
                 }
                 if button(
@@ -267,7 +266,7 @@ impl App {
                     "folder",
                     rect(x + 301., y - 16., 32., 32.),
                     icon::FOLDERS,
-                    "Ordner öffnen   Strg+Umschalt+O",
+                    "Open folder   Ctrl+Shift+O",
                     false,
                 )
                 .clicked()
@@ -281,7 +280,7 @@ impl App {
                         "prev_file",
                         rect(x + 358., y - 15., 27., 30.),
                         icon::CARET_LEFT,
-                        "Vorherige Datei   Bild ↑",
+                        "Previous file   Page Up",
                         false,
                     )
                     .clicked()
@@ -293,7 +292,7 @@ impl App {
                         "next_file",
                         rect(x + 386., y - 15., 27., 30.),
                         icon::CARET_RIGHT,
-                        "Nächste Datei   Bild ↓",
+                        "Next file   Page Down",
                         false,
                     )
                     .clicked()
@@ -365,7 +364,7 @@ impl App {
                         );
                     }
                 } else {
-                    text(ui, pos2(left + 4., y), "Keine Datei", font(14.), DIM);
+                    text(ui, pos2(left + 4., y), "No file", font(14.), DIM);
                 }
                 let x = right_start;
                 let b = |i: f32| rect(x + i * 38., y - 16., 32., 32.);
@@ -375,7 +374,7 @@ impl App {
                         "reload",
                         b(0.),
                         icon::ARROWS_CLOCKWISE,
-                        "Neu laden   F5",
+                        "Reload   F5",
                         false,
                     )
                     .clicked()
@@ -388,7 +387,7 @@ impl App {
                         "shot",
                         b(1.),
                         icon::CAMERA,
-                        "Ansicht als PNG speichern   Strg+S",
+                        "Save view as PNG   Ctrl+S",
                         false,
                     )
                     .clicked()
@@ -400,7 +399,7 @@ impl App {
                         "report",
                         b(2.),
                         icon::FILE_ARROW_DOWN,
-                        "Analyse als JSON speichern   Strg+Umschalt+S",
+                        "Save scan as JSON   Ctrl+Shift+S",
                         false,
                     )
                     .clicked()
@@ -414,7 +413,7 @@ impl App {
                     "help",
                     b(3.55),
                     icon::QUESTION,
-                    "Bedienung   F1",
+                    "Controls   F1",
                     self.help,
                 )
                 .clicked()
@@ -426,7 +425,7 @@ impl App {
                     "sidebar",
                     b(4.55),
                     icon::SIDEBAR_SIMPLE,
-                    "Seitenleiste   Tab",
+                    "Sidebar   Tab",
                     self.sidebar,
                 )
                 .clicked()
@@ -468,33 +467,33 @@ impl App {
                         indicator.on_hover_text(m.scene.warnings.join("\n"));
                     } else {
                         indicator.on_hover_text(format!(
-                            "{} Texturen geladen\n{}",
+                            "{} textures loaded\n{}",
                             m.scene.loaded_images(),
                             m.creator
                         ));
                     }
                     if r.width() > 1000. {
                         for (dx, ic, s) in [
-                            (-190., icon::MOUSE_LEFT_CLICK, "Drehen"),
-                            (-91., icon::MOUSE_RIGHT_CLICK, "Verschieben"),
-                            (40., icon::MOUSE_SCROLL, "Zoomen"),
-                            (148., icon::SCAN, "F  Einpassen"),
+                            (-190., icon::MOUSE_LEFT_CLICK, "Orbit"),
+                            (-91., icon::MOUSE_RIGHT_CLICK, "Pan"),
+                            (40., icon::MOUSE_SCROLL, "Zoom"),
+                            (148., icon::SCAN, "F  Fit"),
                         ] {
                             let x = r.center().x + dx - 20.;
                             glyph(ui, pos2(x, y), ic, 15., DIM);
                             text(ui, pos2(x + 14., y), s, font(12.5), DIM);
                         }
                     }
-                    let stats = format!("{} Dreiecke", number(m.scene.triangles()));
+                    let stats = format!("{} triangles", number(m.scene.triangles()));
                     let playing = doc.player.playing || doc.rotate;
                     let state = if playing && self.fps.2 > 0. {
                         format!("{:.0} FPS", self.fps.2)
                     } else if playing {
-                        "Aktiv".into()
+                        "Playing".into()
                     } else if m.clips.is_empty() {
-                        "Statisch".into()
+                        "Static".into()
                     } else {
-                        "Pause".into()
+                        "Paused".into()
                     };
                     right(ui, pos2(r.right() - 98., y), &stats, font(12.5), DIM);
                     vline(ui, r.right() - 84., y, 14.);

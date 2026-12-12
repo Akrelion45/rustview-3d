@@ -45,7 +45,7 @@ fn main() {
         std::fs::write(&path, bytes).unwrap();
         winresource::WindowsResource::new()
             .set_icon(path.to_str().unwrap())
-            .set("FileDescription", "RustView – 3D-Viewer")
+            .set("FileDescription", "RustView – 3D viewer")
             .set("ProductName", "RustView")
             .set("OriginalFilename", "RustView.exe")
             .compile()

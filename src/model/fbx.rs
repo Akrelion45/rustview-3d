@@ -144,7 +144,7 @@ impl Motion {
                 let mesh = src.nodes[node]
                     .mesh
                     .as_ref()
-                    .context("FBX-Mesh fehlt in der Pose")?;
+                    .context("Missing FBX mesh in the evaluated pose")?;
                 if !mesh.skinned_is_local {
                     pose.world[node] = Mat4::IDENTITY;
                 }
@@ -325,7 +325,7 @@ fn read_mesh(src: &fb::Scene, node: &fb::Node, mesh: &fb::Mesh, scene: &mut Scen
                 .weights
                 .as_ref()
                 .get(start..start + v.num_weights as usize)
-                .context("Ungültige Knochengewichte")?;
+                .context("Invalid skin weights")?;
             bindings.push(scene.add_weights(weights.iter().filter_map(|w| {
                 let cluster = &skin.clusters[w.cluster_index as usize];
                 cluster
@@ -423,7 +423,7 @@ fn read_mesh(src: &fb::Scene, node: &fb::Node, mesh: &fb::Mesh, scene: &mut Scen
     }
     ensure!(
         triangles > 0,
-        "Mesh {} konnte nicht trianguliert werden.",
+        "Could not triangulate mesh {}.",
         node.element.name
     );
     scene.meshes.push(Mesh {
@@ -461,7 +461,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
         if src.metadata.ascii {
             "ASCII"
         } else {
-            "Binär"
+            "Binary"
         }
     );
     let creator = src.metadata.creator.to_string();
@@ -472,13 +472,13 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
     let mut native_deform = false;
     for n in &src.nodes {
         scene.nodes.push(Node {
-            name: label(&n.element.name, "Knoten", scene.nodes.len()),
+            name: label(&n.element.name, "Node", scene.nodes.len()),
             parent: n.parent.as_ref().map(|p| p.element.typed_id as usize),
             bone: n.bone.is_some(),
         });
         if let Some(m) = &n.mesh {
             progress(
-                "Meshes aufbereiten",
+                "Preparing meshes",
                 0.15 + 0.14 * scene.meshes.len() as f32 / src.meshes.len().max(1) as f32,
             );
             native_deform |= read_mesh(&src, n, m, &mut scene)?;

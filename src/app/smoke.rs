@@ -7,6 +7,8 @@ use egui::{Event, Key, Modifiers, PointerButton, RawInput};
 pub(super) struct Smoke {
     pub stage: u32,
     start: Option<Instant>,
+    playback_start: Option<Instant>,
+    frames: u32,
     before: f64,
     yaw: f32,
     zoom: f32,
@@ -60,49 +62,57 @@ impl Smoke {
             .as_secs()
             > 60
         {
-            bail!("Zeitüberschreitung")
+            bail!("Timeout")
         }
-        ensure!(app.error.is_none(), "{:?}", app.error);
+        if self.stage != 58 {
+            ensure!(app.error.is_none(), "{:?}", app.error);
+        }
         if app.loading.is_some() || app.ready_frames < 4 || app.capture.is_some() {
             return Ok(false);
         }
         let r = app.viewport;
-        let doc = app.document.as_ref().context("Kein Modell geladen")?;
+        let doc = app.document.as_ref().context("No model loaded")?;
         let p = &doc.player;
         let clip_index = doc.model.clips.len().saturating_sub(1).min(4);
         let clip_y = 452. + 35. * clip_index as f32;
         let side = r.right();
         let bottom = r.bottom();
-        eprintln!(
-            "{} · {:?} · {:.3} s · {:?} · {:?}",
-            self.stage,
-            p.clip,
-            p.time,
-            r,
-            ctx.pointer_latest_pos()
-        );
         match self.stage {
             0 => {
                 ensure!(
                     p.playing && clip_index > 0 && doc.model.format.starts_with("FBX"),
-                    "FBX nicht aktiv"
+                    "FBX not active"
                 );
                 self.before = p.time;
                 capture(app, "playing");
             }
             3 => {
-                ensure!(p.time != self.before, "Wiedergabe steht");
+                ensure!(p.time != self.before, "Playback stalled");
+                let elapsed = self
+                    .playback_start
+                    .get_or_insert_with(Instant::now)
+                    .elapsed();
+                if self.frames < 60 {
+                    self.frames += 1;
+                    return Ok(false);
+                }
+                eprintln!(
+                    "{} · {} Frames · {:.1} FPS",
+                    model::filename(&doc.model.path),
+                    self.frames,
+                    self.frames as f64 / elapsed.as_secs_f64()
+                );
                 key(raw, Key::Space);
             }
             4 => {
-                ensure!(!p.playing, "Leertaste");
+                ensure!(!p.playing, "Space");
                 self.before = p.time;
             }
             5 => raw
                 .events
                 .push(Event::PointerMoved(pos2(r.center().x, bottom + 30.))),
             6 => {
-                ensure!(p.time == self.before, "Pause");
+                ensure!(p.time == self.before, "Paused");
                 pointer(raw, r.center().x, bottom + 30., true);
             }
             7 => pointer(raw, r.center().x, bottom + 30., false),
@@ -114,7 +124,7 @@ impl Smoke {
             10 => {
                 ensure!(
                     p.clip == Some(clip_index),
-                    "Clip in Liste {:?} statt {clip_index}",
+                    "Selected clip {:?}, expected {clip_index}",
                     p.clip
                 );
                 pointer(raw, 150., bottom + 67., true);
@@ -127,18 +137,18 @@ impl Smoke {
                 ensure!(
                     !p.playing
                         && (p.time - doc.model.clips[clip_index].duration / 2.).abs() < 0.002,
-                    "Zeitleiste {p:?}"
+                    "Timeline {p:?}"
                 );
                 self.before = p.time;
                 key(raw, Key::ArrowRight);
             }
             14 => {
-                ensure!(p.time > self.before, "Einzelbild");
+                ensure!(p.time > self.before, "Single frame");
                 key(raw, Key::L);
                 key(raw, Key::B);
             }
             15 => {
-                ensure!(!p.repeat && doc.skeleton, "Schleife oder Skelett");
+                ensure!(!p.repeat && doc.skeleton, "Loop or skeleton");
                 capture(app, "skeleton");
             }
             16 => pointer(raw, side + 148., 84., true),
@@ -149,7 +159,7 @@ impl Smoke {
             21 => pointer(raw, side + 85., 185., true),
             22 => pointer(raw, side + 85., 185., false),
             23 => {
-                ensure!(app.inspector.detail == Some(0), "Materialdetails");
+                ensure!(app.inspector.detail == Some(0), "Material details");
                 capture(app, "material");
             }
             24 => {
@@ -159,7 +169,7 @@ impl Smoke {
             25 => raw.events.push(Event::PointerMoved(pos2(472., 348.))),
             26 => pointer(raw, 472., 348., false),
             27 => {
-                ensure!((doc.camera.yaw - self.yaw).abs() > 0.5, "Drehen");
+                ensure!((doc.camera.yaw - self.yaw).abs() > 0.5, "Orbit");
                 self.zoom = doc.camera.distance;
                 raw.events.push(Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
@@ -173,7 +183,7 @@ impl Smoke {
                 key(raw, Key::W);
             }
             30 => {
-                ensure!(doc.settings.wire && !doc.skeleton, "Drahtgitter");
+                ensure!(doc.settings.wire && !doc.skeleton, "Wireframe");
                 capture(app, "wire");
             }
             31 => key(raw, Key::F11),
@@ -188,18 +198,18 @@ impl Smoke {
             34 => {
                 ensure!(
                     doc.model.format.starts_with("GLB") && doc.model.scene.triangles() > 0,
-                    "Dateiwechsel zu GLB"
+                    "Switch to GLB"
                 );
                 key(raw, if p.clip.is_none() { Key::Space } else { Key::T });
             }
             35 => {
-                ensure!(doc.rotate, "Drehteller");
+                ensure!(doc.rotate, "Turntable");
                 key(raw, Key::T);
                 pointer(raw, 56., 90., true);
             }
             36 => pointer(raw, 56., 90., false),
             39 => {
-                ensure!(egui::Popup::is_any_open(ctx), "Menü öffnen");
+                ensure!(egui::Popup::is_any_open(ctx), "Open menu");
                 capture(app, "modes");
             }
             40 => key(raw, Key::Escape),
@@ -213,22 +223,84 @@ impl Smoke {
             42 => {
                 ensure!(
                     doc.model.scene.bones() == 6 && doc.model.clips.len() == 2 && p.playing,
-                    "GLB Drop"
+                    "Drop GLB"
                 );
                 key(raw, Key::ArrowDown);
             }
             45 => {
-                ensure!(p.playing && p.clip == Some(1), "GLB Clipwechsel");
+                ensure!(p.playing && p.clip == Some(1), "Switch GLB clip");
                 capture(app, "glb-animation");
             }
             46 => key(raw, Key::F1),
             49 => {
-                ensure!(app.help, "Hilfe öffnen");
+                ensure!(app.help, "Open help");
                 capture(app, "help");
             }
             50 => key(raw, Key::Escape),
             51 => {
-                ensure!(!app.help, "Hilfe schließen");
+                ensure!(!app.help, "Close help");
+                key(raw, Key::Home);
+            }
+            52 => {
+                ensure!(!p.playing && p.time == 0., "Jump to start");
+                key(raw, Key::End);
+            }
+            53 => {
+                ensure!(p.time == doc.model.clips[1].duration, "Jump to end");
+                key(raw, Key::Space);
+            }
+            54 => {
+                ensure!(
+                    p.playing && p.time < doc.model.clips[1].duration,
+                    "Replay from end"
+                );
+                key(raw, Key::Tab);
+                key(raw, Key::O);
+            }
+            55 => {
+                ensure!(!app.sidebar && doc.camera.ortho, "Sidebar or projection");
+                key(raw, Key::Tab);
+                key(raw, Key::Num1);
+            }
+            56 => {
+                ensure!(
+                    app.sidebar && doc.camera.yaw == 0.,
+                    "Front view · Sidebar={} · Yaw={} · Focus={:?}",
+                    app.sidebar,
+                    doc.camera.yaw,
+                    ctx.memory(|m| m.focused())
+                );
+                key(raw, Key::R);
+            }
+            57 => {
+                // Unsupported file from a different folder must preserve the open document.
+                raw.dropped_files.push(egui::DroppedFile {
+                    path: Some(Path::new("Cargo.toml").canonicalize()?),
+                    ..Default::default()
+                });
+            }
+            58 => {
+                ensure!(
+                    app.error.is_some() && doc.model.path.ends_with("Flex.glb"),
+                    "Error dialog"
+                );
+                key(raw, Key::Escape);
+            }
+            59 => key(raw, Key::PageUp),
+            60 => {
+                ensure!(
+                    doc.model.path.ends_with("Flex.fbx"),
+                    "File list after error"
+                );
+                key(raw, Key::ArrowDown);
+            }
+            61 => {
+                ensure!(p.clip == Some(1), "Clip before reload");
+                key(raw, Key::F5);
+            }
+            62 => {
+                ensure!(p.clip == Some(0) && p.playing, "Reload");
+                eprintln!("UI test passed · {} steps", self.stage + 1);
                 return Ok(true);
             }
             _ => {}
