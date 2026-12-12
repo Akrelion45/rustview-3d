@@ -38,7 +38,13 @@ impl App {
                     .clip
                     .map(|i| clips[i].name.as_str())
                     .unwrap_or("Rest pose");
-                glyph(ui, pos2(drop.left() + 18., y), icon::FILM_STRIP, 17., DIM);
+                let linked = p.clip.and_then(|i| clips[i].source_file());
+                let icon = if linked.is_some() {
+                    icon::LINK_SIMPLE
+                } else {
+                    icon::FILM_STRIP
+                };
+                glyph(ui, pos2(drop.left() + 18., y), icon, 17., DIM);
                 limited(
                     ui,
                     rect(drop.left() + 35., drop.top(), drop.width() - 58., 34.),
@@ -61,13 +67,21 @@ impl App {
                                 p.select(clips, None);
                             }
                             for (i, c) in clips.iter().enumerate() {
-                                if menu_row(ui, i, icon::PLAY, &c.name, Some(i) == p.clip) {
+                                let icon = if c.source_file().is_some() {
+                                    icon::LINK_SIMPLE
+                                } else {
+                                    icon::PLAY
+                                };
+                                if menu_row(ui, i, icon, &c.name, Some(i) == p.clip) {
                                     p.select(clips, Some(i));
                                     inspector.scroll = true;
                                 }
                             }
                         });
                 });
+                if let Some(file) = linked {
+                    resp.on_hover_text(format!("{name}\nLinked from {file}"));
+                }
                 let delta = if narrow { 32. } else { 39. };
                 let b = |k: f32| center_rect(pos2(center_x + k * delta, y), 29., 30.);
                 let button_at = |k: f32, ic: &str, title: &str| {

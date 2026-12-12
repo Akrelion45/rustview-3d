@@ -296,7 +296,45 @@ impl Inspector {
         {
             p.select(clips, None);
         }
-        let top = self.search(ui, head, "Find animation …");
+        let mut top = self.search(ui, head, "Find animation …");
+        let mut sources = std::collections::BTreeMap::new();
+        for file in clips.iter().filter_map(|clip| clip.source_file()) {
+            *sources.entry(file).or_insert(0usize) += 1;
+        }
+        if !sources.is_empty() && r.bottom() - top > 85. {
+            let bar = rect(r.left() + 14., top, r.width() - 28., 26.);
+            box_fill(ui, bar, 5, RAISED);
+            glyph(
+                ui,
+                pos2(bar.left() + 14., bar.center().y),
+                icon::LINK_SIMPLE,
+                15.,
+                TEAL,
+            );
+            let current = p.clip.and_then(|i| clips[i].source_file());
+            let label = match (current, sources.first_key_value()) {
+                (Some(file), _) => file.to_string(),
+                (None, Some((&file, _))) if sources.len() == 1 => file.to_string(),
+                _ => format!("{} linked files", sources.len()),
+            };
+            limited(
+                ui,
+                rect(bar.left() + 28., top, bar.width() - 39., 26.),
+                &label,
+                font(12.5),
+                SOFT,
+            );
+            let tooltip = sources
+                .iter()
+                .map(|(name, n)| format!("{name}  ·  {n}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            ui.interact(bar, ui.id().with("linked_clips"), Sense::hover())
+                .on_hover_text(format!(
+                    "Linked animations\n{tooltip}\n\nF5  ·  Rescan folder"
+                ));
+            top += 32.;
+        }
         let body = rect(r.left() + 9., top, r.width() - 18., r.bottom() - top - 6.);
         if body.height() < 5. {
             return;
@@ -309,11 +347,12 @@ impl Inspector {
             .auto_shrink([false, false])
             .show(&mut list, |ui| {
                 let mut count = 0;
-                for (i, clip) in clips
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, c)| query.is_empty() || c.name.to_lowercase().contains(&query))
-                {
+                for (i, clip) in clips.iter().enumerate().filter(|(_, c)| {
+                    query.is_empty()
+                        || c.name.to_lowercase().contains(&query)
+                        || c.source_file()
+                            .is_some_and(|s| s.to_lowercase().contains(&query))
+                }) {
                     let selected = p.clip == Some(i);
                     let (r, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 35.), Sense::hover());
@@ -385,11 +424,12 @@ impl Inspector {
                             p.select(clips, Some(i));
                         }
                     }
-                    response.on_hover_text(format!(
-                        "{}  ·  {} s",
-                        clip.name,
-                        decimal(clip.duration, 3)
-                    ));
+                    let name = clip.original_name();
+                    let seconds = decimal(clip.duration, 3);
+                    response.on_hover_text(match clip.source_file() {
+                        Some(file) => format!("{name}  ·  {seconds} s\nLinked from {file}"),
+                        None => format!("{name}  ·  {seconds} s"),
+                    });
                 }
                 if count == 0 {
                     ui.label(egui::RichText::new("No matches").color(DIM));

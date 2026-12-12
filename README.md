@@ -14,7 +14,7 @@ A lightweight desktop viewer built in Rust. Open a model, inspect its meshes and
 
 ## Open a model
 
-On Windows, start **RustView.exe** and drop a file or folder into the window. You can also use **Open** or press **Ctrl+O**. On startup, RustView looks for supported files next to the executable, then in the working directory. It opens the first model in alphabetical order.
+On Windows, start **RustView.exe** and drop a file or folder into the window. You can also use **Open** or press **Ctrl+O**. On startup, RustView looks for supported files next to the executable, then in the working directory. In a folder it prefers the first model with geometry over a standalone animation file. Open an animation file directly to inspect its skeleton.
 
 Try [Flex.fbx](tests/fixtures/Flex.fbx) and [Flex.glb](tests/fixtures/Flex.glb) to compare the same animated object across formats. Use **Page Up** and **Page Down** to cycle between files in the folder. The [external glTF example](tests/fixtures/external) needs both files in the same folder.
 
@@ -26,7 +26,7 @@ Open [Display.fbx](tests/fixtures/linked/Display.fbx) with [Motion bank.fbx](tes
 
 RustView checks the model folder and one level of common animation folders (`Anim`, `Anims`, `Animation`, `Animations`, `Motion`, `Motions`, `Actions`, `Clips`, `Takes`). Only files without their own meshes can supply clips. FBX models use FBX animations. All named bones, their parent chains and local rest transforms must match. Bone order and namespaces may differ. RustView uses filenames and take names to break ties between identical rigs and skips ambiguous matches. Single-bone rigs also need a shared name hint. This feature does not retarget different skeletons.
 
-Embedded clips keep their order. When only linked clips are available, an Idle take plays first if present. Press **F5** after adding or replacing a file. JSON scans distinguish embedded and linked clips and include the source filename and original take name.
+Embedded clips keep their order. When only linked clips are available, an Idle take plays first if present. The link icon above the clip list shows the source file. Search by animation name or filename and hover over any clip to see the original take name. Press **F5** after adding or replacing a file. JSON scans distinguish embedded and linked clips and include the source filename and original take name.
 
 ## Inspect a scene
 
@@ -84,11 +84,12 @@ $viewer = ".\target\release\rustview.exe"
 & $viewer --scan .\tests\fixtures\Flex.fbx .\target\Flex.json | Out-Null
 & $viewer --scan .\tests\fixtures .\target\Folder.scan.json | Out-Null
 & $viewer .\tests\fixtures\Flex.glb --clip Bend --time 0.5 --only-model --screenshot .\target\Flex.png | Out-Null
+& $viewer .\tests\fixtures\linked\Display.fbx --clip Orbit --time 1.5 --screenshot .\target\Linked.png | Out-Null
 ```
 
 A folder scan processes supported files in that directory without descending into subfolders. The JSON contains a summary and one entry per file. A file that fails to load gets an error entry. The scan continues and exits with code 1 if any file failed. Missing textures generate warnings. Mesh, material and image indices are zero-based.
 
-`--clip` takes an exact clip name, a zero-based index or `rest`. `--time` is measured in seconds. Other options include `--front`, `--zoom 1.5`, `--focus MeshName`, `--bones`, `--wire` and `--size 1280x800`. Screenshots require a graphical session. Window dimensions depend on display size and scaling.
+`--clip` takes a displayed name, an original take name, a unique suffix such as `Idle`, a zero-based index or `rest`. `--time` is measured in seconds. Other options include `--front`, `--zoom 1.5`, `--focus MeshName`, `--bones`, `--wire` and `--size 1280x800`. Screenshots require a graphical session. Window dimensions depend on display size and scaling.
 
 ## Tests
 

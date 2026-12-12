@@ -205,6 +205,27 @@ pub(super) struct Catalog {
 }
 
 impl Catalog {
+    pub fn first_model(&mut self, dir: &Path) -> Result<PathBuf> {
+        let files = list_models(dir)?;
+        // An animation-only file commonly sorts before its mesh. Opening the
+        // file explicitly still gives access to the standalone skeleton.
+        let mut fallback = None;
+        for path in &files {
+            if extension(path) != "fbx" {
+                return Ok(path.clone());
+            }
+            self.inspect(path.clone());
+            match self.files.get(path) {
+                Some(Candidate::Mesh(_)) => return Ok(path.clone()),
+                Some(Candidate::Bank(_)) if fallback.is_none() => fallback = Some(path.clone()),
+                _ => {}
+            }
+        }
+        fallback
+            .or_else(|| files.into_iter().next())
+            .context("No supported models in this folder.")
+    }
+
     fn inspect(&mut self, path: PathBuf) {
         self.files.entry(path.clone()).or_insert_with(|| {
             // A broken sibling must not prevent a valid model from opening.

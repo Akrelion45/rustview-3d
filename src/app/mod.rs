@@ -177,18 +177,7 @@ impl Document {
             if name == "rest" {
                 None
             } else {
-                Some(
-                    model
-                        .clips
-                        .iter()
-                        .position(|c| c.name == *name)
-                        .or_else(|| {
-                            name.parse::<usize>()
-                                .ok()
-                                .filter(|&i| i < model.clips.len())
-                        })
-                        .with_context(|| format!("Animation “{name}” not found"))?,
-                )
+                Some(model.clip_index(name)?)
             }
         } else {
             (!model.clips.is_empty()).then_some(0)
@@ -333,12 +322,11 @@ impl App {
         } else {
             let from_exe = std::env::current_exe()
                 .ok()
-                .and_then(|p| p.parent().map(models_in))
-                .unwrap_or_default();
+                .and_then(|p| p.parent().map(Path::to_owned));
             if let Some(path) = from_exe
-                .first()
-                .cloned()
-                .or_else(|| models_in(Path::new(".")).first().cloned())
+                .into_iter()
+                .chain(std::env::current_dir().ok())
+                .find(|dir| !models_in(dir).is_empty())
             {
                 app.open(path);
             } else if app.options.output.is_some() {
@@ -348,15 +336,7 @@ impl App {
         Ok(app)
     }
     fn open(&mut self, path: PathBuf) {
-        let mut path = std::path::absolute(&path).unwrap_or(path);
-        if path.is_dir() {
-            if let Some(file) = models_in(&path).into_iter().next() {
-                path = file
-            } else {
-                self.error = Some("No supported models in this folder.".into());
-                return;
-            }
-        }
+        let path = std::path::absolute(&path).unwrap_or(path);
         self.importer.generation += 1;
         self.progress = ("Opening file".into(), 0.);
         self.error = None;
@@ -392,10 +372,11 @@ impl App {
                     self.options.time = 0.;
                     match next {
                         Ok(doc) => {
+                            let path = &doc.model.path;
                             self.files = path.parent().map(models_in).unwrap_or_default();
                             ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
                                 "{}  –  RustView",
-                                model::filename(&path)
+                                model::filename(path)
                             )));
                             self.document = Some(doc);
                             self.inspector = inspector::Inspector::default();

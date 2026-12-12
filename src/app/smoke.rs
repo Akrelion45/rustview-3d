@@ -300,6 +300,54 @@ impl Smoke {
             }
             62 => {
                 ensure!(p.clip == Some(0) && p.playing, "Reload");
+                let path = std::env::var_os("RUSTVIEW_SMOKE_LINKED")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("tests/fixtures/linked"));
+                raw.dropped_files.push(egui::DroppedFile {
+                    path: Some(path.canonicalize()?),
+                    ..Default::default()
+                });
+            }
+            63 => {
+                ensure!(
+                    doc.model.scene.triangles() > 0
+                        && doc.model.clips.len() >= 2
+                        && doc.model.clips[0].source_file().is_some()
+                        && p.playing
+                        && p.clip == Some(0),
+                    "Folder did not open a mesh with linked animations"
+                );
+                self.before = p.time;
+                capture(app, "linked");
+            }
+            65 => {
+                ensure!(p.time != self.before, "Linked animation stalled");
+                pointer(raw, side + 111., 452. + 32. + 35., true);
+            }
+            66 => pointer(raw, side + 111., 452. + 32. + 35., false),
+            67 => {
+                ensure!(
+                    p.playing && p.clip == Some(1),
+                    "Select second linked animation"
+                );
+                key(raw, Key::Space);
+            }
+            68 => {
+                ensure!(!p.playing, "Pause linked animation");
+                self.before = p.time;
+                key(raw, Key::ArrowRight);
+            }
+            69 => {
+                ensure!(p.time > self.before, "Step linked animation");
+                key(raw, Key::F5);
+            }
+            70 => {
+                ensure!(
+                    p.playing
+                        && p.clip == Some(0)
+                        && doc.model.clips.iter().any(|c| c.source_file().is_some()),
+                    "Rediscover linked animations on reload"
+                );
                 eprintln!("UI test passed · {} steps", self.stage + 1);
                 return Ok(true);
             }

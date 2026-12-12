@@ -439,7 +439,14 @@ fn label(name: &str, fallback: &str, index: usize) -> String {
 
 impl Model {
     pub fn open(path: &Path, progress: Progress<'_>) -> Result<Self> {
-        Self::open_with(path, progress, &mut companions::Catalog::default())
+        let mut catalog = companions::Catalog::default();
+        if path.is_dir() {
+            progress("Finding a model", 0.01);
+            let first = catalog.first_model(&std::path::absolute(path)?)?;
+            Self::open_with(&first, progress, &mut catalog)
+        } else {
+            Self::open_with(path, progress, &mut catalog)
+        }
     }
 
     fn open_with(
@@ -499,6 +506,32 @@ impl Model {
             Ok(model)
         }))
         .map_err(|_| anyhow::anyhow!("Invalid or unsupported model data."))?
+    }
+
+    pub fn clip_index(&self, query: &str) -> Result<usize> {
+        if let Some(i) = self.clips.iter().position(|c| c.name == query).or_else(|| {
+            query
+                .parse::<usize>()
+                .ok()
+                .filter(|&i| i < self.clips.len())
+        }) {
+            return Ok(i);
+        }
+        let key = query.to_lowercase();
+        let mut found = self.clips.iter().enumerate().filter(|(_, c)| {
+            let name = c.original_name().to_lowercase();
+            name.strip_suffix(&key).is_some_and(|prefix| {
+                prefix.is_empty() || prefix.ends_with(|ch: char| !ch.is_alphanumeric())
+            })
+        });
+        let (i, _) = found
+            .next()
+            .with_context(|| format!("Animation “{query}” not found"))?;
+        ensure!(
+            found.next().is_none(),
+            "Ambiguous animation “{query}”. Use a full name or index."
+        );
+        Ok(i)
     }
 
     pub fn sample(&self, clip: Option<usize>, time: f64) -> Result<Arc<Pose>> {

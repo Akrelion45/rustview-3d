@@ -384,6 +384,9 @@ fn separate_fbx_takes_drive_the_original_mesh_and_match_blender() -> Result<()> 
     assert_eq!(m.clips[0].name, "Bend");
     assert_eq!(m.clips[1].name, "Orbit");
     assert_eq!(m.clips[0].source_file(), Some("Motion bank.fbx"));
+    assert_eq!(m.clip_index("Flex_Rig|Orbit")?, 1);
+    assert_eq!(m.clip_index("orbit")?, 1);
+    assert_eq!(m.clip_index("1")?, 1);
     let report = m.report();
     assert_eq!(report["counts"]["embedded_animations"], 0);
     assert_eq!(report["counts"]["linked_animations"], 2);
@@ -430,6 +433,23 @@ fn animation_discovery_handles_renames_subfolders_and_ambiguous_rigs() -> Result
     // An ordinary animated model is never an animation bank.
     std::fs::copy("tests/fixtures/Flex.fbx", dir.join("X_Copper.fbx"))?;
     assert!(open(&other)?.clips.is_empty());
+    Ok(())
+}
+
+#[test]
+fn folder_opens_mesh_even_when_animation_sorts_first() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let folder = temp.path();
+    let bank = folder.join("01.Fbx");
+    let mesh = folder.join("02.fbx");
+    std::fs::copy("tests/fixtures/linked/Motion bank.fbx", &bank)?;
+    let open = |p: &Path| Model::open(p, &|_, _| {});
+    assert!(open(folder)?.scene.meshes.is_empty());
+    std::fs::copy("tests/fixtures/linked/Display.fbx", &mesh)?;
+    let loaded = open(folder)?;
+    assert_eq!(loaded.path, mesh);
+    assert_eq!(loaded.clips[0].source_file(), Some("01.Fbx"));
+    assert!(open(&bank)?.scene.meshes.is_empty());
     Ok(())
 }
 
