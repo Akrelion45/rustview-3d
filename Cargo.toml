@@ -1,0 +1,42 @@
+[package]
+name = "rustview"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.90"
+description = "RustView – FBX- und GLB-Viewer"
+license = "MIT"
+repository = "https://github.com/Akrelion45/rustview-3d"
+default-run = "rustview"
+
+[features]
+ui-smoke = []
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+bytemuck = { version = "1", features = ["derive"] }
+eframe = { version = "0.33.3", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+egui-phosphor = "0.11"
+glam = { version = "0.30", features = ["bytemuck"] }
+gltf = { version = "1.4", default-features = false, features = [
+    "utils", "names", "extensions", "KHR_materials_unlit", "KHR_texture_transform",
+    "KHR_materials_emissive_strength", "KHR_materials_pbrSpecularGlossiness",
+] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tga", "tiff", "dds", "gif"] }
+percent-encoding = "2"
+rayon = "1.11"
+rfd = "0.15"
+serde_json = "1"
+ufbx = "0.11.7"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[profile.release]
+strip = "symbols"
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+opt-level = 2

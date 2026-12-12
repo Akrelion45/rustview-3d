@@ -1,0 +1,13 @@
+/target/
+/RustView.exe
+/RustView*.zip
+/Pruefung/
+*.pdb
+*.glb
+*.gltf
+*.fbx
+*.bin
+*.blend*
+/Textures/
+!/tests/fixtures/Flex.glb
+!/tests/fixtures/Flex.fbx

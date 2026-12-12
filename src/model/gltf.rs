@@ -1,0 +1,444 @@
+mod motion;
+pub(super) use motion::Motion;
+
+use super::*;
+use ::gltf as g;
+use g::mesh::Mode;
+use glam::Vec2;
+
+fn texture(t: g::Texture<'_>, uv_set: u32) -> Map {
+    use g::texture::{MagFilter, WrappingMode};
+    let mut m = Map::new(t.source().index());
+    let sampler = t.sampler();
+    m.nearest = matches!(sampler.mag_filter(), Some(MagFilter::Nearest));
+    m.wrap = [sampler.wrap_s(), sampler.wrap_t()].map(|w| match w {
+        WrappingMode::MirroredRepeat => Wrap::Mirror,
+        WrappingMode::ClampToEdge => Wrap::Clamp,
+        WrappingMode::Repeat => Wrap::Repeat,
+    });
+    m.uv_set = uv_set;
+    m
+}
+fn map(t: g::texture::Info<'_>) -> Map {
+    let mut m = texture(t.texture(), t.tex_coord());
+    if let Some(tr) = t.texture_transform() {
+        m.transform = Mat3::from_scale_angle_translation(
+            tr.scale().into(),
+            tr.rotation(),
+            tr.offset().into(),
+        );
+        m.uv_set = tr.tex_coord().unwrap_or(m.uv_set);
+    }
+    m
+}
+fn extra_map(texture_ref: g::Texture<'_>, uv: u32, transform: Option<&Value>) -> Map {
+    let mut m = texture(texture_ref, uv);
+    if let Some(t) = transform {
+        let v2 = |k: &str, default: f32| {
+            Vec2::new(
+                t[k][0].as_f64().map_or(default, |x| x as f32),
+                t[k][1].as_f64().map_or(default, |x| x as f32),
+            )
+        };
+        m.transform = Mat3::from_scale_angle_translation(
+            v2("scale", 1.),
+            t["rotation"].as_f64().unwrap_or(0.) as f32,
+            v2("offset", 0.),
+        );
+        m.uv_set = t["texCoord"].as_u64().map_or(uv, |v| v as u32);
+    }
+    m
+}
+
+fn read_material(m: g::Material<'_>) -> Material {
+    use g::material::AlphaMode;
+    let p = m.pbr_metallic_roughness();
+    let mut maps = [None; CHANNELS.len()];
+    let mut base = p.base_color_factor().into();
+    let mut metallic = p.metallic_factor();
+    let mut roughness = p.roughness_factor();
+    maps[COLOR] = p.base_color_texture().map(map);
+    if let Some(spec) = m.pbr_specular_glossiness() {
+        base = spec.diffuse_factor().into();
+        maps[COLOR] = spec.diffuse_texture().map(map);
+        roughness = 1. - spec.glossiness_factor();
+        metallic = 0.;
+    }
+    if let Some(orm) = p.metallic_roughness_texture().map(map) {
+        maps[ROUGH] = Some(Map { channel: 1, ..orm });
+        maps[METAL] = Some(Map { channel: 2, ..orm });
+    }
+    maps[NORMAL] = m.normal_texture().map(|t| {
+        extra_map(
+            t.texture(),
+            t.tex_coord(),
+            t.extension_value("KHR_texture_transform"),
+        )
+    });
+    maps[AO] = m.occlusion_texture().map(|t| {
+        extra_map(
+            t.texture(),
+            t.tex_coord(),
+            t.extension_value("KHR_texture_transform"),
+        )
+    });
+    maps[EMISSION] = m.emissive_texture().map(map);
+    Material {
+        name: label(m.name().unwrap_or(""), "Material", m.index().unwrap_or(0)),
+        base,
+        metallic,
+        roughness,
+        normal_scale: m.normal_texture().map_or(1., |t| t.scale()),
+        occlusion: m.occlusion_texture().map_or(1., |t| t.strength()),
+        emissive: Vec3::from(m.emissive_factor()) * m.emissive_strength().unwrap_or(1.),
+        alpha: match m.alpha_mode() {
+            AlphaMode::Blend => Alpha::Blend,
+            AlphaMode::Mask => Alpha::Mask(m.alpha_cutoff().unwrap_or(0.5)),
+            AlphaMode::Opaque => Alpha::Opaque,
+        },
+        double_sided: m.double_sided(),
+        unlit: m.unlit(),
+        maps,
+    }
+}
+
+fn triangulate(mode: Mode, indices: Vec<u32>) -> Result<Vec<u32>> {
+    ensure!(indices.len() >= 3, "Zu wenige Indizes.");
+    if mode == Mode::Triangles {
+        ensure!(indices.len().is_multiple_of(3), "Unvollständige Dreiecke.");
+        return Ok(indices);
+    }
+    let mut out = Vec::with_capacity((indices.len() - 2) * 3);
+    for i in 2..indices.len() {
+        let c = indices[i];
+        let b = indices[i - 1];
+        let a = if mode == Mode::TriangleFan {
+            indices[0]
+        } else {
+            indices[i - 2]
+        };
+        if a == b || b == c || c == a {
+            continue;
+        }
+        if mode == Mode::TriangleStrip && i % 2 != 0 {
+            out.extend([b, a, c])
+        } else {
+            out.extend([a, b, c])
+        }
+    }
+    Ok(out)
+}
+
+fn read_mesh(
+    n: &g::Node<'_>,
+    mesh: g::Mesh<'_>,
+    buffers: &[Vec<u8>],
+    scene: &mut Scene,
+    motion: &Motion,
+) -> Result<()> {
+    let mesh_id = scene.meshes.len();
+    let mut meta = Mesh {
+        name: label(
+            mesh.name().or_else(|| n.name()).unwrap_or(""),
+            "Mesh",
+            mesh_id,
+        ),
+        node: n.index(),
+        vertices: 0,
+        triangles: 0,
+        skinned: n.skin().is_some(),
+        uv_sets: 0,
+        shapes: 0,
+        visible: true,
+    };
+    for p in mesh.primitives() {
+        if !matches!(
+            p.mode(),
+            Mode::Triangles | Mode::TriangleFan | Mode::TriangleStrip
+        ) {
+            scene
+                .warnings
+                .push(format!("{} – Punkte oder Linien übersprungen", meta.name));
+            continue;
+        }
+        let reader = p.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+        let positions = reader
+            .read_positions()
+            .context("POSITION fehlt oder ist nicht lesbar.")?;
+        let mut vertices: Vec<_> = positions
+            .map(|v| Vertex {
+                position: v,
+                color: [1.; 4],
+                ..Vertex::zeroed()
+            })
+            .collect();
+        let indices = reader
+            .read_indices()
+            .map(|i| i.into_u32().collect())
+            .unwrap_or_else(|| (0..vertices.len() as u32).collect());
+        let mut indices = triangulate(p.mode(), indices)?;
+        ensure!(
+            indices.iter().all(|&i| (i as usize) < vertices.len()),
+            "Mesh {} enthält falsche Indizes.",
+            meta.name
+        );
+        let normals = reader.read_normals();
+        let has_normals = normals.is_some();
+        if let Some(normals) = normals {
+            ensure!(normals.len() == vertices.len(), "Unvollständige Normalen.");
+            for (v, a) in vertices.iter_mut().zip(normals) {
+                v.normal = a;
+            }
+        }
+        if let Some(tangents) = reader.read_tangents() {
+            for (v, a) in vertices.iter_mut().zip(tangents) {
+                v.tangent = a;
+            }
+        }
+        if let Some(colors) = reader.read_colors(0) {
+            for (v, a) in vertices.iter_mut().zip(colors.into_rgba_f32()) {
+                v.color = a;
+            }
+        }
+        for set in 0..2 {
+            if let Some(coords) = reader.read_tex_coords(set) {
+                meta.uv_sets = meta.uv_sets.max(set as usize + 1);
+                for (v, a) in vertices.iter_mut().zip(coords.into_f32()) {
+                    let i = 2 * set as usize;
+                    v.uv[i..i + 2].copy_from_slice(&a);
+                }
+            }
+        }
+        if let Some(skin) = n.skin() {
+            let joints = &motion.skins[skin.index()];
+            let mut sets = Vec::new();
+            for set in 0.. {
+                let Some(ids) = reader.read_joints(set) else {
+                    break;
+                };
+                let weights = reader.read_weights(set).context("Knochengewichte fehlen")?;
+                let data = ids.into_u16().zip(weights.into_f32()).collect::<Vec<_>>();
+                ensure!(data.len() == vertices.len(), "Unvollständige Skin-Daten.");
+                sets.push(data);
+            }
+            ensure!(!sets.is_empty(), "Skin ohne JOINTS_0.");
+            for (k, v) in vertices.iter_mut().enumerate() {
+                let mut weights = Vec::with_capacity(sets.len() * 4);
+                for s in &sets {
+                    for (id, w) in s[k].0.into_iter().zip(s[k].1) {
+                        if w > 0. {
+                            ensure!((id as usize) < joints.len(), "Ungültige Knochenreferenz.");
+                            weights.push((joints.start + id as usize, w));
+                        }
+                    }
+                }
+                v.skin = scene.add_weights(weights);
+            }
+        }
+        let mut shapes = Vec::new();
+        for (positions, normals, tangents) in reader.read_morph_targets() {
+            let shape = Shape {
+                positions: positions.into_iter().flatten().map(Vec3::from).collect(),
+                normals: normals.into_iter().flatten().map(Vec3::from).collect(),
+                tangents: tangents.into_iter().flatten().map(Vec3::from).collect(),
+            };
+            for a in [&shape.positions, &shape.normals, &shape.tangents] {
+                ensure!(
+                    a.is_empty() || a.len() == vertices.len(),
+                    "Unvollständiger Morph-Target."
+                );
+            }
+            shapes.push(shape);
+        }
+        meta.shapes = meta.shapes.max(shapes.len());
+        meta.vertices += vertices.len();
+        meta.triangles += indices.len() / 3;
+        // glTF specifies flat shading when no vertex normals are given.
+        if !has_normals {
+            vertices = indices.iter().map(|&i| vertices[i as usize]).collect();
+            for tri in vertices.chunks_exact_mut(3) {
+                let a = Vec3::from(tri[0].position);
+                let normal = (Vec3::from(tri[1].position) - a)
+                    .cross(Vec3::from(tri[2].position) - a)
+                    .normalize_or_zero();
+                for v in tri {
+                    v.normal = normal.to_array();
+                }
+            }
+            for shape in &mut shapes {
+                for a in [
+                    &mut shape.positions,
+                    &mut shape.normals,
+                    &mut shape.tangents,
+                ] {
+                    if !a.is_empty() {
+                        *a = indices.iter().map(|&i| a[i as usize]).collect();
+                    }
+                }
+            }
+            indices = (0..vertices.len() as u32).collect();
+        }
+        let material = p.material().index().unwrap_or(scene.materials.len());
+        if !indices.is_empty() {
+            scene.sections.push(Section {
+                mesh: mesh_id,
+                material,
+                vertices,
+                indices,
+                shapes,
+                ..Default::default()
+            });
+        }
+    }
+    if meta.triangles > 0 {
+        scene.meshes.push(meta)
+    }
+    Ok(())
+}
+
+pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<Model> {
+    let g::Gltf {
+        document: doc,
+        mut blob,
+    } = g::Gltf::from_slice(data).context("Ungültige oder nicht unterstützte glTF-Datei")?;
+    let creator = doc.as_json().asset.generator.clone().unwrap_or_default();
+    let format = format!(
+        "{} · glTF {}",
+        extension(path).to_uppercase(),
+        doc.as_json().asset.version
+    );
+    let mut buffers = Vec::new();
+    for buffer in doc.buffers() {
+        let bytes = match buffer.source() {
+            g::buffer::Source::Bin => blob.take().context("Binärdaten fehlen")?,
+            g::buffer::Source::Uri(uri) => images::read_uri(path, uri)?,
+        };
+        ensure!(
+            bytes.len() >= buffer.length(),
+            "Binärpuffer {} ist zu kurz.",
+            buffer.index()
+        );
+        buffers.push(bytes);
+    }
+    for view in doc.views() {
+        ensure!(
+            view.offset().saturating_add(view.length()) <= buffers[view.buffer().index()].len(),
+            "Pufferbereich {} liegt außerhalb der Datei.",
+            view.index()
+        );
+    }
+    for accessor in doc.accessors() {
+        ensure!(accessor.count() > 0, "Leerer Datenbereich.");
+        if let Some(v) = accessor.view() {
+            let stride = v.stride().unwrap_or(accessor.size());
+            ensure!(
+                stride >= accessor.size()
+                    && accessor
+                        .offset()
+                        .saturating_add(stride.saturating_mul(accessor.count() - 1))
+                        .saturating_add(accessor.size())
+                        <= v.length(),
+                "Ungültiger Datenbereich {}.",
+                accessor.index()
+            );
+        }
+    }
+    progress("Animationen lesen", 0.14);
+    let mut scene = Scene::default();
+    let (motion, clips) = Motion::read(&doc, &buffers, &mut scene)?;
+    scene.materials = doc.materials().map(read_material).collect();
+    if scene
+        .materials
+        .iter()
+        .any(|m| m.maps.iter().flatten().any(|s| s.uv_set > 1))
+    {
+        scene
+            .warnings
+            .push("Nur die ersten beiden UV-Sets werden angezeigt.".into());
+    }
+    let mut active = vec![true; doc.nodes().len()];
+    if let Some(selected) = doc.default_scene().or_else(|| doc.scenes().next()) {
+        active.fill(false);
+        let mut stack = selected.nodes().collect::<Vec<_>>();
+        while let Some(node) = stack.pop() {
+            if !active[node.index()] {
+                active[node.index()] = true;
+                stack.extend(node.children());
+            }
+        }
+        if doc.scenes().len() > 1 {
+            scene
+                .warnings
+                .push("Die Standardszene der Datei wird angezeigt.".into());
+        }
+    }
+    progress("Meshes aufbereiten", 0.24);
+    for n in doc.nodes().filter(|n| active[n.index()]) {
+        if let Some(mesh) = n.mesh() {
+            read_mesh(&n, mesh, &buffers, &mut scene, &motion)?;
+        }
+    }
+    if scene
+        .sections
+        .iter()
+        .any(|s| s.material == scene.materials.len())
+    {
+        scene.materials.push(Material {
+            metallic: 1.,
+            roughness: 1.,
+            ..Default::default()
+        });
+    }
+    let inputs = doc
+        .images()
+        .map(|im| {
+            let mut name = im.name().unwrap_or("").to_string();
+            let source = match im.source() {
+                g::image::Source::View { view, .. } => {
+                    let bytes = &buffers[view.buffer().index()]
+                        [view.offset()..view.offset() + view.length()];
+                    images::Source::Bytes(bytes)
+                }
+                g::image::Source::Uri { uri, .. } => {
+                    if name.is_empty() && !uri.starts_with("data:") {
+                        name = uri.rsplit('/').next().unwrap_or("").into();
+                    }
+                    images::Source::Uri(uri)
+                }
+            };
+            images::Input {
+                name: label(&name, "Textur", im.index()),
+                source,
+            }
+        })
+        .collect();
+    let pixels = images::load(path, inputs, &mut scene, progress);
+    Ok(Model {
+        path: path.into(),
+        bytes: data.len() as u64,
+        format,
+        creator,
+        scene: Arc::new(scene),
+        clips,
+        pixels,
+        rest: Arc::default(),
+        bounds: Bounds::default(),
+        motion: super::Motion::Gltf(motion),
+    })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strip_and_fan() {
+        assert_eq!(
+            triangulate(Mode::TriangleStrip, vec![0, 1, 2, 3]).unwrap(),
+            [0, 1, 2, 2, 1, 3]
+        );
+        assert_eq!(
+            triangulate(Mode::TriangleFan, vec![0, 1, 2, 3]).unwrap(),
+            [0, 1, 2, 0, 2, 3]
+        );
+        assert!(triangulate(Mode::Triangles, vec![1, 2, 3, 4]).is_err());
+    }
+}
