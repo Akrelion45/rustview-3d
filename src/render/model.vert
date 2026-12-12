@@ -6,6 +6,7 @@ layout(location=3) in vec4 color;
 layout(location=4) in vec4 tangent;
 layout(location=5) in uvec2 skin;
 uniform mat4 u_world;
+uniform float u_point_size;
 uniform mat4 u_vp;
 uniform sampler2D u_joints;
 uniform sampler2D u_weights;
@@ -33,6 +34,7 @@ void main() {
     }
     v_world=(m*vec4(position,1.)).xyz;
     gl_Position=u_vp*vec4(v_world,1.);
+    gl_PointSize=max(u_point_size,1.);
     mat3 a=mat3(m);
     // Adjugate avoids an inverse for singular, zero-scale animation keys.
     mat3 co=mat3(cross(a[1],a[2]),cross(a[2],a[0]),cross(a[0],a[1]));

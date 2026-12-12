@@ -23,6 +23,105 @@ fn check_static_flex(path: &str) -> Result<Model> {
 }
 
 #[test]
+fn stl_and_ply_match_the_exported_pose() -> Result<()> {
+    let stl = check_static_flex("tests/fixtures/static/Flex.stl")?;
+    assert_eq!(stl.scene.vertices(), 8400);
+    let ply = check_static_flex("tests/fixtures/static/Flex.ply")?;
+    assert_eq!(ply.scene.vertices(), 1508);
+    assert!(
+        ply.scene.sections[0]
+            .vertices
+            .iter()
+            .any(|v| v.color[1] > 0.4 && v.color[0] < 0.1)
+    );
+    Ok(())
+}
+
+#[test]
+fn ascii_stl_supplies_facet_normals_and_converts_mm_to_meters() -> Result<()> {
+    let data = b"solid plane\nfacet normal 0 0 0\nouter loop\n vertex 0 0 0\n vertex 1000 0 0\n vertex 0 1000 0\nendloop\nendfacet\nendsolid plane\n";
+    let m = static_mesh::read(Path::new("x.stl"), data, &|_, _| {})?;
+    let v = &m.scene.sections[0].vertices;
+    assert_eq!(v[0].normal, Vec3::Y.to_array());
+    assert_eq!(v[2].position, Vec3::NEG_Z.to_array());
+    Ok(())
+}
+
+#[test]
+fn stl_reads_all_solids_and_rejects_truncation() -> Result<()> {
+    let facet = "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\n";
+    let data = format!("\u{feff} solid\n{facet}endsolid\nsolid next\n{facet}endsolid next\n");
+    let parse = |bytes: &[u8]| static_mesh::read(Path::new("x.stl"), bytes, &|_, _| {});
+    assert_eq!(parse(data.as_bytes())?.scene.triangles(), 2);
+    assert!(parse(format!("solid test\n{facet}").as_bytes()).is_err());
+    let mut binary = vec![0; 134];
+    binary[..6].copy_from_slice(b"solid ");
+    binary[80] = 1;
+    assert!(parse(&binary)?.format.contains("Binary"));
+    assert!(parse(&binary[..133]).is_err());
+    Ok(())
+}
+
+#[test]
+fn big_endian_ply_triangulates_concave_vertical_polygon() -> Result<()> {
+    let mut bytes = b"ply\nformat binary_big_endian 1.0\nelement vertex 5\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n".to_vec();
+    for [y, z] in [[0., 0.], [2., 0.], [2., 2.], [1., 0.5], [0., 2.]] {
+        for value in [3_f32, y, z] {
+            bytes.extend(value.to_be_bytes());
+        }
+    }
+    bytes.push(5);
+    for i in 0i32..5 {
+        bytes.extend(i.to_be_bytes());
+    }
+    let parse = |bytes: &[u8]| static_mesh::read(Path::new("x.ply"), bytes, &|_, _| {});
+    let m = parse(&bytes)?;
+    let section = &m.scene.sections[0];
+    assert_eq!(section.triangles(), 3);
+    let position = |i: u32| Vec3::from(section.vertices[i as usize].position);
+    let mut area = 0.;
+    for t in section.indices.chunks_exact(3) {
+        let a = position(t[0]);
+        let cross = (position(t[1]) - a).cross(position(t[2]) - a);
+        assert!(cross.x > 0., "Winding flipped");
+        area += cross.length() / 2.;
+    }
+    assert_eq!(area, 2.5);
+    *bytes.last_mut().unwrap() = 5;
+    assert!(parse(&bytes).is_err());
+    Ok(())
+}
+
+#[test]
+fn ply_point_cloud_preserves_colors_without_inventing_faces() -> Result<()> {
+    let data = b"ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n0 0 0 255 0 0\n1 0 0 0 255 0\n0 1 0 0 0 255\n";
+    let m = static_mesh::read(Path::new("x.ply"), data, &|_, _| {})?;
+    assert_eq!(m.scene.points(), 3);
+    assert_eq!(m.scene.triangles(), 0);
+    assert_eq!(m.scene.sections[0].vertices[1].color, [0., 1., 0., 1.]);
+    Ok(())
+}
+
+#[test]
+fn picking_a_point_prioritizes_pointer_distance_then_depth() -> Result<()> {
+    let data = b"ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nend_header\n0.005 0 1\n0 0 -1\n0 0 0\n";
+    let m = static_mesh::read(Path::new("x.ply"), data, &|_, _| {})?;
+    let pose = m.sample_inner(None, 0.)?;
+    for ortho in [false, true] {
+        let camera = crate::camera::Camera {
+            yaw: 0.,
+            pitch: 0.,
+            ortho,
+            ..Default::default()
+        };
+        let pick = |pos| camera.pick(pos, &m.scene, &pose, |_| true);
+        assert_eq!(pick(glam::Vec2::ZERO), Some((Vec3::ZERO, 0)));
+        assert!(pick(glam::Vec2::ONE).is_none());
+    }
+    Ok(())
+}
+
+#[test]
 fn obj_loads_wavefront_materials_and_triangulates_quads() -> Result<()> {
     let m = check_static_flex("tests/fixtures/static/Flex.obj")?;
     assert_eq!(m.scene.materials.len(), 4);
@@ -131,6 +230,18 @@ fn read_json(root: &Value) -> Result<Model> {
         &serde_json::to_vec(root)?,
         &|_, _| {},
     )
+}
+
+#[test]
+fn gltf_animated_points_stay_points() -> Result<()> {
+    let mut root = triangle();
+    root["meshes"][0]["primitives"][0]["mode"] = json!(0);
+    let m = read_json(&root)?;
+    assert_eq!(m.scene.points(), 3);
+    assert_eq!(m.scene.triangles(), 0);
+    let pose = m.sample(Some(0), 0.5)?;
+    assert_eq!(pose.bounds(&m.scene, |_| true).max, Vec3::new(2., 2., 1.));
+    Ok(())
 }
 
 #[test]

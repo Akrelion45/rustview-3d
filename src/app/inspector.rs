@@ -149,7 +149,11 @@ impl Inspector {
         );
         let metrics = [
             (icon::CUBE, "Meshes", number(s.meshes.len())),
-            (icon::TRIANGLE, "Triangles", number(s.triangles())),
+            if s.points() > 0 && s.triangles() == 0 {
+                (icon::DOTS_NINE, "Points", number(s.points()))
+            } else {
+                (icon::TRIANGLE, "Triangles", number(s.triangles()))
+            },
             (icon::DOTS_NINE, "Vertices", number(s.vertices())),
             (icon::BONE, "Bones", number(s.bones())),
             (icon::STACK, "Materials", number(s.materials.len())),

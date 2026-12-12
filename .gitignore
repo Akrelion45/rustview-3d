@@ -24,3 +24,5 @@ __pycache__/
 !/tests/fixtures/compressed/Flex-*.glb
 !/tests/fixtures/static/Flex.obj
 !/tests/fixtures/static/Flex.mtl
+!/tests/fixtures/static/Flex.stl
+!/tests/fixtures/static/Flex.ply

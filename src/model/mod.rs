@@ -1,6 +1,7 @@
 mod fbx;
 mod gltf;
 mod images;
+mod static_mesh;
 #[cfg(test)]
 mod tests;
 
@@ -145,11 +146,21 @@ pub struct Shape {
 pub struct Section {
     pub mesh: usize,
     pub material: usize,
+    pub point_cloud: bool,
     pub flat_normals: bool,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub shapes: Vec<Shape>,
     pub fbx_corners: Vec<u32>,
+}
+impl Section {
+    pub fn triangles(&self) -> usize {
+        if self.point_cloud {
+            0
+        } else {
+            self.indices.len() / 3
+        }
+    }
 }
 
 #[derive(Default)]
@@ -172,6 +183,13 @@ impl Scene {
     }
     pub fn triangles(&self) -> usize {
         self.meshes.iter().map(|m| m.triangles).sum()
+    }
+    pub fn points(&self) -> usize {
+        self.sections
+            .iter()
+            .filter(|part| part.point_cloud)
+            .map(|p| p.indices.len())
+            .sum()
     }
     pub fn loaded_images(&self) -> usize {
         self.images.iter().filter(|im| im.width > 0).count()
@@ -285,6 +303,7 @@ pub struct Clip {
 }
 
 enum Motion {
+    Static,
     Fbx(fbx::Motion),
     Gltf(gltf::Motion),
 }
@@ -303,8 +322,8 @@ pub struct Model {
 }
 
 type Progress<'a> = &'a (dyn Fn(&str, f32) + Sync);
-pub const EXTENSIONS: &[&str] = &["fbx", "glb", "gltf", "obj"];
-pub const FORMAT_LABEL: &str = "FBX   ·   GLB   ·   glTF   ·   OBJ";
+pub const EXTENSIONS: &[&str] = &["fbx", "glb", "gltf", "obj", "stl", "ply"];
+pub const FORMAT_LABEL: &str = "FBX   ·   GLB   ·   glTF   ·   OBJ   ·   STL   ·   PLY";
 pub fn supported(path: &Path) -> bool {
     EXTENSIONS.contains(&extension(path).as_str())
 }
@@ -385,6 +404,7 @@ impl Model {
             let mut model = match extension(path).as_str() {
                 "fbx" | "obj" => fbx::read(path, &data, progress)?,
                 "glb" | "gltf" => gltf::read(path, &data, progress)?,
+                "stl" | "ply" => static_mesh::read(path, &data, progress)?,
                 _ => bail!("Unknown format"),
             };
             drop(data);
@@ -392,7 +412,7 @@ impl Model {
             let scene = &model.scene;
             ensure!(
                 !scene.sections.is_empty() || scene.bones() > 0,
-                "No triangles or bones to display."
+                "No geometry or bones to display."
             );
             for section in &scene.sections {
                 ensure!(
@@ -400,7 +420,7 @@ impl Model {
                         .indices
                         .iter()
                         .all(|&i| (i as usize) < section.vertices.len()),
-                    "Invalid triangle index."
+                    "Invalid vertex index."
                 );
                 ensure!(
                     section
@@ -437,6 +457,10 @@ impl Model {
 
     fn sample_inner(&self, clip: Option<usize>, time: f64) -> Result<Pose> {
         match &self.motion {
+            Motion::Static => Ok(Pose {
+                world: vec![Mat4::IDENTITY; self.scene.nodes.len()],
+                ..Default::default()
+            }),
             Motion::Fbx(m) => m.sample(&self.scene, clip, time),
             Motion::Gltf(m) => Ok(m.sample(&self.scene, clip, time)),
         }
@@ -474,11 +498,11 @@ impl Model {
             "counts":{"meshes":s.meshes.len(),"vertices":s.vertices(),"triangles":s.triangles(),
                 "primitives":s.sections.len(),"materials":s.materials.len(),"images":s.images.len(),
                 "loaded_images":s.loaded_images(), "missing_images":s.images.len()-s.loaded_images(),
-                "nodes":s.nodes.len(),"bones":s.bones(),"animations":self.clips.len()},
+                "nodes":s.nodes.len(),"bones":s.bones(),"animations":self.clips.len(),"points":s.points()},
             "meshes": s.meshes.iter().map(|m|json!({"name":m.name,"node":m.node,"vertices":m.vertices,
                 "triangles":m.triangles,"uv_sets":m.uv_sets,"skin":m.skinned,"morph_targets":m.shapes,"visible":m.visible})).collect::<Vec<_>>(),
             "primitives":s.sections.iter().map(|part|json!({"mesh":part.mesh,"material":part.material,
-                "triangles":part.indices.len()/3})).collect::<Vec<_>>(),
+                "triangles":part.triangles(),"points":if part.point_cloud {part.indices.len()}else{0}})).collect::<Vec<_>>(),
             "nodes": s.nodes.iter().map(|n|json!({"name":n.name,"bone":n.bone,"parent":n.parent})).collect::<Vec<_>>(),
             "animations":self.clips.iter().map(|c|json!({"name":c.name,"seconds":c.duration,"step_fps":c.fps})).collect::<Vec<_>>(),
             "materials":materials,

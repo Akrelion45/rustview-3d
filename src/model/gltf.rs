@@ -214,11 +214,11 @@ fn read_mesh(
     for p in mesh.primitives() {
         if !matches!(
             p.mode(),
-            Mode::Triangles | Mode::TriangleFan | Mode::TriangleStrip
+            Mode::Triangles | Mode::TriangleFan | Mode::TriangleStrip | Mode::Points
         ) {
             scene
                 .warnings
-                .push(format!("{} · Skipped point or line primitives", meta.name));
+                .push(format!("{} · Skipped line primitives", meta.name));
             continue;
         }
         let reader = p.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
@@ -243,7 +243,12 @@ fn read_mesh(
         } else {
             (0..vertices.len() as u32).collect()
         };
-        let mut indices = triangulate(p.mode(), indices)?;
+        let point_cloud = p.mode() == Mode::Points;
+        let mut indices = if point_cloud {
+            indices
+        } else {
+            triangulate(p.mode(), indices)?
+        };
         ensure!(
             indices.iter().all(|&i| (i as usize) < vertices.len()),
             "Mesh {} contains invalid indices.",
@@ -331,9 +336,11 @@ fn read_mesh(
         }
         meta.shapes = meta.shapes.max(shapes.len());
         meta.vertices += vertices.len();
-        meta.triangles += indices.len() / 3;
+        if !point_cloud {
+            meta.triangles += indices.len() / 3;
+        }
         // glTF specifies flat shading when no vertex normals are given.
-        if !has_normals {
+        if !has_normals && !point_cloud {
             vertices = indices.iter().map(|&i| vertices[i as usize]).collect();
             flat_normals(&mut vertices);
             for shape in &mut shapes {
@@ -354,7 +361,8 @@ fn read_mesh(
             scene.sections.push(Section {
                 mesh: mesh_id,
                 material,
-                flat_normals: !has_normals,
+                point_cloud,
+                flat_normals: !has_normals && !point_cloud,
                 vertices,
                 indices,
                 shapes,
@@ -362,7 +370,7 @@ fn read_mesh(
             });
         }
     }
-    if meta.triangles > 0 {
+    if scene.sections.last().is_some_and(|s| s.mesh == mesh_id) {
         scene.meshes.push(meta)
     }
     Ok(())

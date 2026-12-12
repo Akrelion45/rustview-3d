@@ -28,6 +28,7 @@ pub struct Settings {
     pub theme: i32,
     pub exposure: f32,
     pub lighting: f32,
+    pub point_size: f32,
     pub flip_green: bool,
     pub two_sided: bool,
     pub mesh_visible: Vec<bool>,
@@ -44,6 +45,7 @@ impl Default for Settings {
             theme: 0,
             exposure: 0.,
             lighting: -35.,
+            point_size: 4.,
             flip_green: false,
             two_sided: false,
             mesh_visible: vec![],
@@ -262,7 +264,7 @@ impl Renderer {
                 .enumerate()
                 .filter(|(_, s)| v.settings.visible(s))
             {
-                if v.scene.materials[s.material].alpha == Alpha::Blend {
+                if s.point_cloud || v.scene.materials[s.material].alpha == Alpha::Blend {
                     continue;
                 }
                 draw(&u, v, geo, i, true);
@@ -367,7 +369,7 @@ impl Renderer {
                 .sections
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| v.settings.visible(s))
+                .filter(|(_, s)| !s.point_cloud && v.settings.visible(s))
             {
                 draw(&u, v, geo, i, false);
             }
@@ -386,6 +388,14 @@ fn draw(u: &Uniforms<'_>, v: &View, geo: &Geometry, index: usize, shadow: bool) 
     let m = &v.scene.materials[section.material];
     let ctx = u.ctx;
     u.mat("u_world", model);
+    u.f(
+        "u_point_size",
+        if section.point_cloud {
+            v.settings.point_size
+        } else {
+            0.
+        },
+    );
     u.v4("u_base", m.base);
     u.f(
         "u_cutoff",
@@ -463,6 +473,12 @@ fn draw(u: &Uniforms<'_>, v: &View, geo: &Geometry, index: usize, shadow: bool) 
     u.mat3_array("u_transform", &transforms);
     unsafe {
         ctx.bind_vertex_array(Some(part.vao));
-        ctx.draw_elements(gl::TRIANGLES, part.count, gl::UNSIGNED_INT, 0);
+        if section.point_cloud {
+            ctx.enable(gl::PROGRAM_POINT_SIZE);
+            ctx.draw_elements(gl::POINTS, part.count, gl::UNSIGNED_INT, 0);
+            ctx.disable(gl::PROGRAM_POINT_SIZE);
+        } else {
+            ctx.draw_elements(gl::TRIANGLES, part.count, gl::UNSIGNED_INT, 0);
+        }
     }
 }

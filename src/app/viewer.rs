@@ -153,15 +153,12 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
         }
     });
     let has_bones = doc.model.scene.bones() > 0;
+    let has_faces = doc.model.scene.triangles() > 0;
     let size = if r.width() < 585. { 30. } else { 35. };
     let controls = rect(
         choice.right() + 8.,
         top,
-        if has_bones {
-            size * 6. + 10.
-        } else {
-            size * 5. + 10.
-        },
+        size * (4 + usize::from(has_bones) + usize::from(has_faces)) as f32 + 10.,
         38.,
     );
     box_fill(ui, controls, 8, fill);
@@ -191,15 +188,16 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
     {
         doc.settings.grid = !doc.settings.grid;
     }
-    if button(
-        ui,
-        "wire",
-        next(),
-        icon::CUBE_TRANSPARENT,
-        "Wireframe   W",
-        doc.settings.wire,
-    )
-    .clicked()
+    if has_faces
+        && button(
+            ui,
+            "wire",
+            next(),
+            icon::CUBE_TRANSPARENT,
+            "Wireframe   W",
+            doc.settings.wire,
+        )
+        .clicked()
     {
         doc.settings.wire = !doc.settings.wire;
     }
@@ -263,28 +261,39 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
                     }
                 });
                 ui.separator();
-                ui.label("Exposure");
                 ui.spacing_mut().slider_width = 165.;
-                ui.add(
-                    egui::Slider::new(&mut doc.settings.exposure, -3.0..=3.0)
-                        .fixed_decimals(1)
-                        .suffix(" EV"),
-                );
-                ui.label("Light direction");
-                ui.add(
-                    egui::Slider::new(&mut doc.settings.lighting, -180.0..=180.0)
-                        .fixed_decimals(0)
-                        .suffix("°"),
-                );
-                ui.checkbox(&mut doc.settings.shadow, "Shadows");
-                ui.checkbox(&mut doc.settings.two_sided, "Show back faces");
-                ui.checkbox(&mut doc.settings.flip_green, "Flip green normal channel");
+                if doc.model.scene.points() > 0 {
+                    ui.label("Point size");
+                    ui.add(
+                        egui::Slider::new(&mut doc.settings.point_size, 1.0..=18.0)
+                            .fixed_decimals(0)
+                            .suffix(" px"),
+                    );
+                }
+                if has_faces {
+                    ui.label("Exposure");
+                    ui.add(
+                        egui::Slider::new(&mut doc.settings.exposure, -3.0..=3.0)
+                            .fixed_decimals(1)
+                            .suffix(" EV"),
+                    );
+                    ui.label("Light direction");
+                    ui.add(
+                        egui::Slider::new(&mut doc.settings.lighting, -180.0..=180.0)
+                            .fixed_decimals(0)
+                            .suffix("°"),
+                    );
+                    ui.checkbox(&mut doc.settings.shadow, "Shadows");
+                    ui.checkbox(&mut doc.settings.two_sided, "Show back faces");
+                    ui.checkbox(&mut doc.settings.flip_green, "Flip green normal channel");
+                }
                 ui.separator();
                 if ui.button("Reset to defaults").clicked() {
                     let defaults = Settings::default();
                     doc.settings.theme = defaults.theme;
                     doc.settings.exposure = defaults.exposure;
                     doc.settings.lighting = defaults.lighting;
+                    doc.settings.point_size = defaults.point_size;
                     doc.settings.flip_green = false;
                     doc.settings.two_sided = false;
                     doc.settings.shadow = true;

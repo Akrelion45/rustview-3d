@@ -15,6 +15,7 @@ uniform float u_ao_strength;
 uniform int u_rough_channel;
 uniform int u_metal_channel;
 uniform int u_unlit;
+uniform float u_point_size;
 uniform int u_mode;
 uniform int u_shadows;
 uniform int u_flip;
@@ -110,6 +111,14 @@ void main(){
         float w=max(fwidth(base.a),.05);
         opacity=clamp((base.a-u_cutoff)/w+.5,0.,1.);
         if(opacity<.003) discard;
+    }
+    if(u_point_size>0.){
+        if(length(gl_PointCoord-.5)>.5) discard;
+        vec3 c=gammaOut(base.rgb);
+        if(u_mode==1) c=vec3(.8,.82,.86);
+        if(u_mode==3) c=dot(v_normal,v_normal)>1e-8 ? normalize(v_normal)*.5+.5 : vec3(.5);
+        frag=vec4(c,opacity);
+        return;
     }
     vec3 geom=normalize(cross(dFdx(v_world),dFdy(v_world)));
     vec3 n=dot(v_normal,v_normal)>1e-8 ? normalize(v_normal) : geom;

@@ -34,6 +34,8 @@ impl App {
                 .add_filter("FBX", &["fbx"])
                 .add_filter("glTF", &["glb", "gltf"])
                 .add_filter("Wavefront OBJ", &["obj"])
+                .add_filter("STL", &["stl"])
+                .add_filter("PLY", &["ply"])
                 .pick_file()
         };
         if let Some(path) = result {
@@ -485,7 +487,11 @@ impl App {
                             text(ui, pos2(x + 14., y), s, font(12.5), DIM);
                         }
                     }
-                    let stats = format!("{} triangles", number(m.scene.triangles()));
+                    let stats = if m.scene.points() > 0 && m.scene.triangles() == 0 {
+                        format!("{} points", number(m.scene.points()))
+                    } else {
+                        format!("{} triangles", number(m.scene.triangles()))
+                    };
                     let playing = doc.player.playing || doc.rotate;
                     let state = if playing && self.fps.2 > 0. {
                         format!("{:.0} FPS", self.fps.2)

@@ -229,7 +229,7 @@ impl Camera {
             .sections
             .iter()
             .enumerate()
-            .filter(|(_, part)| visible(part))
+            .filter(|(_, part)| !part.point_cloud && visible(part))
         {
             let vertices: Vec<_> = pose
                 .vertices(scene, i)
@@ -260,6 +260,32 @@ impl Camera {
                 if t > 0. && t < best {
                     best = t;
                     hit = Some((origin + direction * t, i));
+                }
+            }
+        }
+        // Prefer the point nearest the pointer, breaking ties by depth.
+        // Never pick a point through an opaque surface on the same ray.
+        let vp = self.vp();
+        let mut closest = (0.02_f32.powi(2), f32::INFINITY);
+        for (i, section) in scene
+            .sections
+            .iter()
+            .enumerate()
+            .filter(|(_, part)| part.point_cloud && visible(part))
+        {
+            let verts = pose.vertices(scene, i);
+            for &index in &section.indices {
+                let point = pose.position(scene, section.mesh, &verts[index as usize]);
+                let clip = vp * point.extend(1.);
+                if clip.w <= 0. || clip.z.abs() > clip.w {
+                    continue;
+                }
+                let ndc = clip.truncate().truncate() / clip.w;
+                let d = ((cursor - ndc) * Vec2::new(self.aspect, 1.)).length_squared();
+                let t = (point - origin).dot(direction);
+                if t > 0. && t < best && (d, t) < closest {
+                    closest = (d, t);
+                    hit = Some((point, i));
                 }
             }
         }

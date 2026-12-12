@@ -1,8 +1,16 @@
 # RustView
 
-A lightweight desktop viewer for FBX, GLB, glTF 2.0 and Wavefront OBJ, built in Rust. Open a file, inspect its meshes and textures, and play embedded animations. Models stay on your machine.
+A lightweight desktop viewer built in Rust. Open a model, inspect its meshes and textures, and play embedded animations. Models stay on your machine.
 
 ![RustView showing the Bend animation of the included Flex model](docs/RustView.png)
+
+| Format | What you can inspect |
+| --- | --- |
+| FBX | Binary and ASCII scenes, materials, skeletons and animation stacks |
+| GLB and glTF 2.0 | Scenes, PBR materials, skins, morph targets, animations and points |
+| Wavefront OBJ | Static meshes, MTL material libraries and texture maps |
+| STL | Binary and ASCII triangle meshes |
+| PLY | ASCII and binary meshes or point clouds with vertex colors |
 
 ## Open a model
 
@@ -19,7 +27,7 @@ The first animation plays automatically. Select another clip on the right, drag 
 - **Materials** shows texture previews, resolutions and channel assignments. Hover over the warning icon in the status bar to see any load errors.
 - **View controls** switch between material, clay, base color and normals. Toggle the wireframe or skeleton, adjust the lighting, then save a PNG or a JSON report.
 
-RustView counts FBX control points and glTF positions per mesh primitive. UV seams and material boundaries can increase the vertex count. The triangle count reflects triangulated geometry. Mesh instances are counted once per scene node.
+RustView counts FBX control points, glTF positions per mesh primitive and three corners per STL facet. UV seams and material boundaries can increase the vertex count. The triangle count reflects triangulated geometry. Mesh instances are counted once per scene node. Point clouds have a separate point count and an adjustable point size in the view settings.
 
 ## Controls
 
@@ -57,7 +65,7 @@ The optional packaging script uses Python 3.9 or later and its standard library.
 python .\scripts\package_windows.py
 ```
 
-This builds **RustView.exe** with the C runtime linked statically and creates **RustView-Windows-x64.zip**. The archive includes the viewer, this guide, both Flex examples and license notices. The script packages an explicit list of files.
+This builds **RustView.exe** with the C runtime linked statically and creates **RustView-Windows-x64.zip**. The archive includes the viewer, this guide, animated and static Flex examples and license notices. The script packages an explicit list of files.
 
 ## Command line
 
@@ -82,7 +90,7 @@ cargo clippy --locked --release --all-features --all-targets -- -D warnings
 cargo test --locked --release
 ```
 
-The [Flex fixtures](tests/fixtures) have six bones and two clips. The tests compare the bounding boxes of ten poses in each of five exports with measurements from Blender. The Draco and Meshopt versions use measurements from the corresponding reimported file to account for lossy compression. All 50 comparisons use a tolerance of 0.01 mm.
+The [animated Flex fixtures](tests/fixtures) have six bones and two clips. The tests compare the bounding boxes of ten poses in each of five exports with measurements from Blender. The Draco and Meshopt versions use measurements from the corresponding reimported file to account for lossy compression. All 50 comparisons use a tolerance of 0.01 mm. The [static exports](tests/fixtures/static) use frame 15 of Bend as a common reference.
 
 An optional test drives the application's own window and writes screenshots to `target/`. Run it at the default window size on a display with at least 1360 × 860 logical pixels of usable space.
 
@@ -101,7 +109,11 @@ The glTF importer supports Draco, Meshopt (EXT and KHR), quantized attributes, m
 
 Studio lighting and nonstandard FBX material properties can differ from the authoring application. RustView treats transparency in FBX base color textures as a cutout mask.
 
-Wavefront OBJ uses a Y-up coordinate system with one unit per meter in RustView. Keep the referenced MTL files next to the model or in the folders specified by `mtllib`. The loader searches for texture files relative to the material library and the OBJ.
+For OBJ and PLY, RustView assumes meters and a Y-up coordinate system. For STL it assumes millimeters and Z-up, then converts to meters and Y-up for display and reporting. Check your export settings if a model appears rotated or its dimensions seem wrong.
+
+Keep Wavefront MTL files next to the model or in the folders specified by `mtllib`. The loader searches for texture files relative to the material library and the OBJ.
+
+PLY supports both byte orders, per-vertex normals and colors, and polygon faces. A file with vertices and no faces opens as a point cloud.
 
 ## License
 
