@@ -145,6 +145,7 @@ pub struct Shape {
 pub struct Section {
     pub mesh: usize,
     pub material: usize,
+    pub flat_normals: bool,
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub shapes: Vec<Shape>,

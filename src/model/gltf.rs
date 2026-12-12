@@ -4,7 +4,8 @@ pub(super) use motion::Motion;
 
 use super::*;
 use ::gltf as g;
-use g::mesh::Mode;
+use g::accessor::{DataType, Item, Iter};
+use g::mesh::{Mode, Semantic};
 use glam::Vec2;
 
 fn texture(t: g::Texture<'_>, uv_set: u32) -> Map {
@@ -130,6 +131,65 @@ fn triangulate(mode: Mode, indices: Vec<u32>) -> Result<Vec<u32>> {
     Ok(out)
 }
 
+// KHR_mesh_quantization also permits integer positions, signed UVs and
+// normalized normals, tangents and morph deltas. Keep gltf-rs responsible
+// for sparse accessors and interleaving, converting only the actual values.
+fn vectors<'a, const N: usize>(
+    accessor: g::Accessor<'_>,
+    buffers: &'a [Vec<u8>],
+) -> Result<Box<dyn ExactSizeIterator<Item = [f32; N]> + 'a>>
+where
+    [f32; N]: Item,
+    [i8; N]: Item,
+    [u8; N]: Item,
+    [i16; N]: Item,
+    [u16; N]: Item,
+{
+    ensure!(
+        accessor.dimensions().multiplicity() == N,
+        "Falsche Vektorgröße."
+    );
+    let data = |b: g::Buffer<'_>| buffers.get(b.index()).map(Vec::as_slice);
+    let norm = accessor.normalized();
+    macro_rules! integer {
+        ($ty:ty) => {{
+            let values =
+                Iter::<[$ty; N]>::new(accessor, data).context("Ungültige Ganzzahldaten")?;
+            Box::new(values.map(move |v| {
+                v.map(|x| {
+                    if norm {
+                        (x as f32 / <$ty>::MAX as f32).max(-1.)
+                    } else {
+                        x as f32
+                    }
+                })
+            }))
+        }};
+    }
+    Ok(match accessor.data_type() {
+        DataType::F32 => {
+            Box::new(Iter::<[f32; N]>::new(accessor, data).context("Ungültige Vektordaten")?)
+        }
+        DataType::I8 => integer!(i8),
+        DataType::U8 => integer!(u8),
+        DataType::I16 => integer!(i16),
+        DataType::U16 => integer!(u16),
+        _ => bail!("Nicht unterstützter Datentyp für Vertex-Attribute."),
+    })
+}
+
+fn flat_normals(vertices: &mut [Vertex]) {
+    for tri in vertices.chunks_exact_mut(3) {
+        let a = Vec3::from(tri[0].position);
+        let normal = (Vec3::from(tri[1].position) - a)
+            .cross(Vec3::from(tri[2].position) - a)
+            .normalize_or_zero();
+        for v in tri {
+            v.normal = normal.to_array();
+        }
+    }
+}
+
 fn read_mesh(
     n: &g::Node<'_>,
     mesh: g::Mesh<'_>,
@@ -163,9 +223,10 @@ fn read_mesh(
             continue;
         }
         let reader = p.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
-        let positions = reader
-            .read_positions()
-            .context("POSITION fehlt oder ist nicht lesbar.")?;
+        let positions = vectors::<3>(
+            p.get(&Semantic::Positions).context("POSITION fehlt.")?,
+            buffers,
+        )?;
         let mut vertices: Vec<_> = positions
             .map(|v| Vertex {
                 position: v,
@@ -173,25 +234,36 @@ fn read_mesh(
                 ..Vertex::zeroed()
             })
             .collect();
-        let indices = reader
-            .read_indices()
-            .map(|i| i.into_u32().collect())
-            .unwrap_or_else(|| (0..vertices.len() as u32).collect());
+        let indices = if p.indices().is_some() {
+            reader
+                .read_indices()
+                .context("Indizes fehlen")?
+                .into_u32()
+                .collect()
+        } else {
+            (0..vertices.len() as u32).collect()
+        };
         let mut indices = triangulate(p.mode(), indices)?;
         ensure!(
             indices.iter().all(|&i| (i as usize) < vertices.len()),
             "Mesh {} enthält falsche Indizes.",
             meta.name
         );
-        let normals = reader.read_normals();
+        let normals = p.get(&Semantic::Normals);
         let has_normals = normals.is_some();
-        if let Some(normals) = normals {
+        if let Some(accessor) = normals {
+            let normals = vectors::<3>(accessor, buffers)?;
             ensure!(normals.len() == vertices.len(), "Unvollständige Normalen.");
             for (v, a) in vertices.iter_mut().zip(normals) {
                 v.normal = a;
             }
         }
-        if let Some(tangents) = reader.read_tangents() {
+        if let Some(accessor) = p.get(&Semantic::Tangents) {
+            let tangents = vectors::<4>(accessor, buffers)?;
+            ensure!(
+                tangents.len() == vertices.len(),
+                "Unvollständige Tangenten."
+            );
             for (v, a) in vertices.iter_mut().zip(tangents) {
                 v.tangent = a;
             }
@@ -202,9 +274,11 @@ fn read_mesh(
             }
         }
         for set in 0..2 {
-            if let Some(coords) = reader.read_tex_coords(set) {
+            if let Some(accessor) = p.get(&Semantic::TexCoords(set)) {
+                let coords = vectors::<2>(accessor, buffers)?;
+                ensure!(coords.len() == vertices.len(), "Unvollständige UV-Daten.");
                 meta.uv_sets = meta.uv_sets.max(set as usize + 1);
-                for (v, a) in vertices.iter_mut().zip(coords.into_f32()) {
+                for (v, a) in vertices.iter_mut().zip(coords) {
                     let i = 2 * set as usize;
                     v.uv[i..i + 2].copy_from_slice(&a);
                 }
@@ -237,11 +311,18 @@ fn read_mesh(
             }
         }
         let mut shapes = Vec::new();
-        for (positions, normals, tangents) in reader.read_morph_targets() {
+        for target in p.morph_targets() {
+            let deltas = |accessor: Option<g::Accessor<'_>>| -> Result<Vec<Vec3>> {
+                if let Some(a) = accessor {
+                    Ok(vectors::<3>(a, buffers)?.map(Vec3::from).collect())
+                } else {
+                    Ok(Vec::new())
+                }
+            };
             let shape = Shape {
-                positions: positions.into_iter().flatten().map(Vec3::from).collect(),
-                normals: normals.into_iter().flatten().map(Vec3::from).collect(),
-                tangents: tangents.into_iter().flatten().map(Vec3::from).collect(),
+                positions: deltas(target.positions())?,
+                normals: deltas(target.normals())?,
+                tangents: deltas(target.tangents())?,
             };
             for a in [&shape.positions, &shape.normals, &shape.tangents] {
                 ensure!(
@@ -257,15 +338,7 @@ fn read_mesh(
         // glTF specifies flat shading when no vertex normals are given.
         if !has_normals {
             vertices = indices.iter().map(|&i| vertices[i as usize]).collect();
-            for tri in vertices.chunks_exact_mut(3) {
-                let a = Vec3::from(tri[0].position);
-                let normal = (Vec3::from(tri[1].position) - a)
-                    .cross(Vec3::from(tri[2].position) - a)
-                    .normalize_or_zero();
-                for v in tri {
-                    v.normal = normal.to_array();
-                }
-            }
+            flat_normals(&mut vertices);
             for shape in &mut shapes {
                 for a in [
                     &mut shape.positions,
@@ -284,6 +357,7 @@ fn read_mesh(
             scene.sections.push(Section {
                 mesh: mesh_id,
                 material,
+                flat_normals: !has_normals,
                 vertices,
                 indices,
                 shapes,
@@ -315,6 +389,41 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
     }
     for accessor in doc.accessors() {
         ensure!(accessor.count() > 0, "Leerer Datenbereich.");
+        if let Some(sparse) = accessor.sparse() {
+            let count = sparse.count();
+            let indices = sparse.indices();
+            let values = sparse.values();
+            let width = indices.index_type().size();
+            let fits = |offset: usize, size: usize, view: g::buffer::View<'_>| {
+                view.stride().is_none()
+                    && offset.saturating_add(count.saturating_mul(size)) <= view.length()
+            };
+            ensure!(
+                count > 0
+                    && count <= accessor.count()
+                    && accessor.count().saturating_mul(accessor.size()) <= 2 * 1024 * 1024 * 1024
+                    && fits(indices.offset(), width, indices.view())
+                    && fits(values.offset(), accessor.size(), values.view()),
+                "Unvollständiger Sparse-Accessor {}.",
+                accessor.index()
+            );
+            let v = indices.view();
+            let begin = v.offset() + indices.offset();
+            let mut last = None;
+            for entry in
+                buffers[v.buffer().index()][begin..begin + count * width].chunks_exact(width)
+            {
+                let mut raw = [0; 4];
+                raw[..width].copy_from_slice(entry);
+                let idx = u32::from_le_bytes(raw) as usize;
+                ensure!(
+                    idx < accessor.count() && last.is_none_or(|i| i < idx),
+                    "Ungültiger Sparse-Index im Datenbereich {}.",
+                    accessor.index()
+                );
+                last = Some(idx);
+            }
+        }
         if let Some(v) = accessor.view() {
             let stride = v.stride().unwrap_or(accessor.size());
             ensure!(

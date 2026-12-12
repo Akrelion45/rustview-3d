@@ -127,6 +127,33 @@ pub(super) fn read(path: &Path, data: &[u8]) -> Result<(g::Document, Vec<Vec<u8>
     } else {
         None
     };
+    // Map alternative image sources to the ordinary glTF texture slot.
+    // Prefer a supplied core fallback over an unsupported DDS variant.
+    for texture in &mut root.textures {
+        let Some(ext) = &texture.extensions else {
+            continue;
+        };
+        let source = ext.others.get("EXT_texture_webp").or_else(|| {
+            if texture.source.value() == u32::MAX as usize {
+                ext.others.get("MSFT_texture_dds")
+            } else {
+                None
+            }
+        });
+        if let Some(value) = source {
+            let id = value["source"]
+                .as_u64()
+                .and_then(|i| u32::try_from(i).ok())
+                .context("Ungültiger Bildverweis")?;
+            texture.source = g::json::Index::new(id);
+        }
+    }
+    root.extensions_required.retain(|name| {
+        !matches!(
+            name.as_str(),
+            "KHR_mesh_quantization" | "EXT_texture_webp" | "MSFT_texture_dds"
+        )
+    });
     for name in &root.extensions_required {
         ensure!(
             g::json::extensions::ENABLED_EXTENSIONS.contains(&name.as_str()),

@@ -1,4 +1,130 @@
 use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+
+#[test]
+fn ascii_fbx_without_material_triangulates_a_quad() -> Result<()> {
+    let data = br#"; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+    FBXHeaderVersion: 1003
+    FBXVersion: 7400
+}
+Objects:  {
+    Geometry: 1, "Geometry::Quad", "Mesh" {
+        Vertices: *12 { a: 0,0,0,100,0,0,100,100,0,0,100,0 }
+        PolygonVertexIndex: *4 { a: 0,1,2,-4 }
+    }
+    Model: 2, "Model::Quad", "Mesh" { Version: 232 }
+}
+Connections:  {
+    C: "OO",1,2
+    C: "OO",2,0
+}
+"#;
+    let m = fbx::read(Path::new("quad.fbx"), data, &|_, _| {})?;
+    assert!(m.format.contains("ASCII"));
+    assert_eq!(m.scene.vertices(), 4);
+    assert_eq!(m.scene.triangles(), 2);
+    assert_eq!(m.scene.materials.len(), 1);
+    let bounds = m.sample_inner(None, 0.)?.bounds(&m.scene, |_| true);
+    assert!(bounds.size().abs_diff_eq(Vec3::new(1., 1., 0.), 1e-5));
+    Ok(())
+}
+
+fn triangle() -> Value {
+    // Three padded i8 positions, a sparse morph of vertex 2, and two
+    // keyframes. Accessor 2 doubles as the linearly increasing weights.
+    let mut data = vec![
+        128, 0, 0, 0, 127, 0, 0, 0, 0, 127, 0, 0, 2, 0, 0, 0, 0, 0, 127, 0,
+    ];
+    data.extend_from_slice(&0f32.to_le_bytes());
+    data.extend_from_slice(&1f32.to_le_bytes());
+    json!({
+        "asset":{"version":"2.0"},
+        "extensionsUsed":["KHR_mesh_quantization"],"extensionsRequired":["KHR_mesh_quantization"],
+        "buffers":[{"uri":format!("data:application/octet-stream;base64,{}", STANDARD.encode(&data)),"byteLength":data.len()}],
+        "bufferViews":[
+            {"buffer":0,"byteLength":12,"byteStride":4},
+            {"buffer":0,"byteOffset":12,"byteLength":1},
+            {"buffer":0,"byteOffset":16,"byteLength":3},
+            {"buffer":0,"byteOffset":20,"byteLength":8}
+        ],
+        "accessors":[
+            {"bufferView":0,"type":"VEC3","componentType":5120,"normalized":true,"count":3,"min":[-128,0,0],"max":[127,127,0]},
+            {"type":"VEC3","componentType":5120,"normalized":true,"count":3,"min":[0,0,0],"max":[0,0,127],
+                "sparse":{"count":1,"indices":{"bufferView":1,"componentType":5121},"values":{"bufferView":2}}},
+            {"bufferView":3,"type":"SCALAR","componentType":5126,"count":2,"min":[0],"max":[1]}
+        ],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1}]}]}],
+        "nodes":[{"mesh":0,"scale":[2,2,2]}],"scenes":[{"nodes":[0]}],
+        "animations":[{"samplers":[{"input":2,"output":2}],"channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}]}]
+    })
+}
+
+fn read_json(root: &Value) -> Result<Model> {
+    gltf::read(
+        Path::new("triangle.gltf"),
+        &serde_json::to_vec(root)?,
+        &|_, _| {},
+    )
+}
+
+#[test]
+fn sparse_quantized_morph_updates_positions_and_flat_normals() -> Result<()> {
+    let m = read_json(&triangle())?;
+    assert_eq!(m.scene.meshes[0].shapes, 1);
+    let pose = m.sample(Some(0), 0.5)?;
+    let bounds = pose.bounds(&m.scene, |_| true);
+    assert_eq!(bounds.min, Vec3::new(-2., 0., 0.));
+    assert_eq!(bounds.max, Vec3::new(2., 2., 1.));
+    let normal = Vec3::from(pose.vertices(&m.scene, 0)[0].normal);
+    assert!(normal.abs_diff_eq(Vec3::new(0., -0.5, 1.).normalize(), 1e-5));
+    Ok(())
+}
+
+#[test]
+fn webp_and_missing_image_are_reported_separately() -> Result<()> {
+    use image::ImageEncoder;
+    let mut bytes = vec![];
+    image::codecs::webp::WebPEncoder::new_lossless(&mut bytes).write_image(
+        &[20, 40, 60, 127],
+        1,
+        1,
+        image::ExtendedColorType::Rgba8,
+    )?;
+    let mut root = triangle();
+    for key in ["extensionsUsed", "extensionsRequired"] {
+        root[key]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("EXT_texture_webp"));
+    }
+    root["images"] = json!([{"uri":format!("data:image/webp;base64,{}",STANDARD.encode(bytes))},
+                            {"uri":"missing-test-image-9e349e0.png"}]);
+    root["textures"] = json!([{"extensions":{"EXT_texture_webp":{"source":0}}},{"source":1}]);
+    root["materials"] = json!([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"normalTexture":{"index":1}}]);
+    root["meshes"][0]["primitives"][0]["material"] = json!(0);
+    let m = read_json(&root)?;
+    assert_eq!(m.scene.materials[0].maps[COLOR].unwrap().image, 0);
+    assert_eq!(m.scene.loaded_images(), 1);
+    assert!(m.scene.images[0].embedded && m.scene.images[0].transparent);
+    assert_eq!(m.scene.warnings.len(), 1);
+    assert!(m.scene.warnings[0].contains("missing-test-image"));
+    Ok(())
+}
+
+#[test]
+fn malformed_ranges_and_unknown_required_extensions_are_rejected() {
+    let mut root = triangle();
+    root["accessors"][1]["sparse"]["count"] = json!(2);
+    assert!(read_json(&root).is_err());
+    let mut root = triangle();
+    root["bufferViews"][2]["byteOffset"] = json!(28);
+    assert!(read_json(&root).is_err());
+    let mut root = triangle();
+    root["extensionsRequired"] = json!(["TEST_unsupported"]);
+    let err = read_json(&root).err().unwrap();
+    assert!(format!("{err:#}").contains("TEST_unsupported"));
+}
 
 #[test]
 fn animated_glb_matches_blender_at_ten_frames() -> Result<()> {

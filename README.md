@@ -82,6 +82,8 @@ try {
 
 ## Hinweise
 
-Die glTF-Unterstützung umfasst auch Draco und Meshopt (EXT und KHR). RustView zeigt bei mehreren glTF-Szenen die Standardszene und wertet die ersten beiden UV-Sets aus. Externe Texturen und Binärdaten müssen lokal vorliegen. Die Studiobeleuchtung und die Zuordnung nicht standardisierter FBX-Materialeigenschaften können sich vom Quellprogramm unterscheiden.
+Die glTF-Unterstützung umfasst Draco, Meshopt (EXT und KHR), quantisierte Meshes, Morph-Targets und WebP-Texturen. RustView zeigt bei mehreren glTF-Szenen die Standardszene und wertet die ersten beiden UV-Sets aus. Externe Texturen und Binärdaten müssen lokal vorliegen. Dateien mit zwingend erforderlichen BasisU-/KTX2-Texturen werden derzeit nicht unterstützt.
+
+Die Studiobeleuchtung und die Zuordnung nicht standardisierter FBX-Materialeigenschaften können sich vom Quellprogramm unterscheiden. Transparenz in FBX-Farbtexturen wird als Alphamaske ausgewertet.
 
 Zum Einsatz kommen unter anderem [ufbx](https://github.com/ufbx/ufbx), [gltf-rs](https://github.com/gltf-rs/gltf), [egui](https://github.com/emilk/egui) und [Phosphor Icons](https://phosphoricons.com/). RustView und die Flex-Testdateien stehen unter der [MIT-Lizenz](LICENSE).

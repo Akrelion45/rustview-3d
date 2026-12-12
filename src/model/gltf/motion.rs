@@ -284,6 +284,9 @@ impl Motion {
                         v.tangent = (t.truncate() + w * *d).extend(t.w).to_array();
                     }
                 }
+                if part.flat_normals {
+                    super::flat_normals(&mut verts);
+                }
                 Some(verts)
             })
             .collect();
