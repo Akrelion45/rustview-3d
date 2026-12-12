@@ -54,8 +54,11 @@ Die Analyse funktioniert auch ohne Grafikfenster. Unter Windows wartet PowerShel
 ```powershell
 $viewer = ".\target\release\rustview.exe"
 & $viewer --scan .\tests\fixtures\Flex.fbx .\target\Flex.json | Out-Null
+& $viewer --scan .\tests\fixtures .\target\Ordner.scan.json | Out-Null
 & $viewer .\tests\fixtures\Flex.glb --clip Biegen --time 0.5 --only-model --screenshot .\target\Flex.png | Out-Null
 ```
+
+Der Ordnerscan prüft alle unterstützten Dateien direkt im gewählten Ordner. Der Bericht enthält eine Zusammenfassung und die Ergebnisse je Datei. Fehlerhafte Dateien erhalten einen eigenen Fehlereintrag. Die übrigen werden weiter geprüft. Der Prozess endet mit Code 1, wenn mindestens eine Datei nicht geöffnet werden konnte. Hinweise auf fehlende Texturen zählen als Warnungen. Alle Indizes in den JSON-Verweisen auf Meshes, Materialien und Bilder beginnen bei 0.
 
 `--clip` akzeptiert den genauen Namen, einen Index ab 0 oder `rest` für die Ruhepose. `--time` wird in Sekunden angegeben. Für Bilder stehen `--front`, `--zoom 1.5`, `--focus Meshname`, `--bones`, `--wire` und `--size 1280x800` zur Verfügung. Die Fenstergröße hängt von Bildschirm und Skalierung ab. Ein Screenshot benötigt eine grafische Sitzung.
 
@@ -67,9 +70,11 @@ cargo clippy --locked --release --all-features --all-targets -- -D warnings
 cargo test --locked --release
 ```
 
-Unter [tests/fixtures](tests/fixtures) liegt das eigene Testmodell **Flex** als FBX und GLB mit sechs Knochen und zwei Clips. Die Tests vergleichen für beide Formate zehn Posen mit den in Blender gemessenen Geometriegrenzen. Ein optionaler Test bedient die Anwendung im eigenen Fenster und schreibt Kontrollbilder nach `target/`.
+Unter [tests/fixtures](tests/fixtures) liegt das eigene Testmodell **Flex** als FBX und GLB mit sechs Knochen und zwei Clips. Die Tests vergleichen für beide Formate zehn Posen mit den in Blender gemessenen Geometriegrenzen.
 
 Für die Varianten mit Draco und Meshopt wurden die Grenzen nach dem erneuten Import der komprimierten Dateien in Blender gemessen. Die Toleranz beträgt für jede der 50 Posen 0,01 mm.
+
+Ein optionaler Test bedient die Anwendung im eigenen Fenster und schreibt Kontrollbilder nach `target/`.
 
 ```powershell
 $env:RUSTVIEW_SMOKE = "1"

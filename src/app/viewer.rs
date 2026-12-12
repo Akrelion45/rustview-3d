@@ -48,16 +48,7 @@ pub(super) fn interact(ui: &Ui, r: Rect, doc: &mut Document) {
     }
 }
 
-pub(super) fn overlay(
-    ui: &mut Ui,
-    r: Rect,
-    doc: &mut Document,
-    inspector: &inspector::Inspector,
-    cinema: &mut bool,
-) {
-    if doc.skeleton {
-        bones(ui, r, doc, inspector.bone);
-    }
+pub(super) fn overlay(ui: &mut Ui, r: Rect, doc: &mut Document, cinema: &mut bool) {
     if !*cinema {
         toolbar(ui, r, doc);
         gizmo(ui, r, doc);
@@ -292,7 +283,7 @@ fn toolbar(ui: &mut Ui, r: Rect, doc: &mut Document) {
         });
 }
 
-fn bones(ui: &Ui, r: Rect, doc: &Document, selected: Option<usize>) {
+pub(super) fn bones(ui: &Ui, r: Rect, doc: &Document, selected: Option<usize>) {
     let matrix = doc.camera.vp();
     let nodes = &doc.model.scene.nodes;
     let mut points = vec![None; nodes.len()];

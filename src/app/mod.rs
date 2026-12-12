@@ -109,15 +109,7 @@ pub fn run(options: Options) -> Result<()> {
 }
 
 fn models_in(dir: &Path) -> Vec<PathBuf> {
-    let mut list = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| model::supported(p) && p.is_file())
-        .collect::<Vec<_>>();
-    list.sort_by_cached_key(|p| model::filename(p).to_lowercase());
-    list
+    model::list_models(dir).unwrap_or_default()
 }
 
 enum Message {
@@ -478,8 +470,11 @@ impl App {
                 renderer.lock().unwrap().paint(painter.gl(), &view);
             })),
         });
+        if doc.skeleton {
+            viewer::bones(ui, rect, doc, self.inspector.bone);
+        }
         if !self.options.only_model && !self.capture.as_ref().is_some_and(|c| c.viewport_only) {
-            viewer::overlay(ui, rect, doc, &self.inspector, &mut self.cinema);
+            viewer::overlay(ui, rect, doc, &mut self.cinema);
         }
         self.ready_frames += 1;
     }

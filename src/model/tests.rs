@@ -2,6 +2,30 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
 #[test]
+fn directory_scan_is_sorted_non_recursive_and_links_meshes_to_materials() -> Result<()> {
+    let (report, failed) = scan_dir(Path::new("tests/fixtures"))?;
+    assert_eq!(failed, 0);
+    assert_eq!(report["summary"]["loaded"], 2);
+    assert_eq!(report["models"][0]["file"], "Flex.fbx");
+    assert_eq!(report["models"][1]["file"], "Flex.glb");
+    for model in report["models"].as_array().unwrap() {
+        assert_eq!(model["counts"]["animations"], 2);
+        assert_eq!(model["counts"]["missing_images"], 0);
+        let primitives = model["primitives"].as_array().unwrap();
+        let triangles: u64 = primitives
+            .iter()
+            .map(|p| p["triangles"].as_u64().unwrap())
+            .sum();
+        assert_eq!(triangles, 2800);
+        for p in primitives {
+            assert_eq!(p["mesh"], 0);
+            assert!(p["material"].as_u64().unwrap() < 4);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn ascii_fbx_without_material_triangulates_a_quad() -> Result<()> {
     let data = br#"; FBX 7.4.0 project file
 FBXHeaderExtension:  {

@@ -8,6 +8,7 @@
 *.fbx
 *.bin
 *.blend*
+*.scan.json
 /Textures/
 !/tests/fixtures/Flex.glb
 !/tests/fixtures/Flex.fbx

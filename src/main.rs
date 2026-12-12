@@ -11,17 +11,27 @@ use anyhow::{Context, Result};
 use std::path::PathBuf;
 
 fn scan(path: PathBuf, destination: Option<PathBuf>) -> Result<()> {
-    let m = model::Model::open(&path, &|_, _| {})?;
-    let report = serde_json::to_string_pretty(&m.report())?;
-    if let Some(out) = destination {
+    if let Some(out) = &destination {
         anyhow::ensure!(
-            model::extension(&out) == "json",
+            model::extension(out) == "json",
             "Der Bericht benötigt die Endung .json."
         );
+    }
+    let (value, failed) = if path.is_dir() {
+        model::scan_dir(&path)?
+    } else {
+        (model::Model::open(&path, &|_, _| {})?.report(), 0)
+    };
+    let report = serde_json::to_string_pretty(&value)?;
+    if let Some(out) = destination {
         std::fs::write(out, report)?;
     } else {
         println!("{report}");
     }
+    anyhow::ensure!(
+        failed == 0,
+        "Fehler beim Einlesen von {failed} Datei(en). Details im Bericht."
+    );
     Ok(())
 }
 

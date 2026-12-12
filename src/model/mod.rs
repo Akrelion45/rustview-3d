@@ -319,6 +319,53 @@ pub fn filename(path: &Path) -> String {
         .into_owned()
 }
 
+pub fn list_models(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in std::fs::read_dir(dir)
+        .with_context(|| format!("Ordner {} ist nicht lesbar", dir.display()))?
+    {
+        let path = entry?.path();
+        if supported(&path) && path.is_file() {
+            paths.push(path);
+        }
+    }
+    paths.sort_by_cached_key(|path| filename(path).to_lowercase());
+    Ok(paths)
+}
+
+pub fn scan_dir(dir: &Path) -> Result<(Value, usize)> {
+    let files = list_models(dir)?;
+    ensure!(
+        !files.is_empty(),
+        "Keine FBX-, GLB- oder glTF-Dateien im Ordner."
+    );
+    let mut failures = 0;
+    let mut warnings = 0;
+    let mut reports = Vec::with_capacity(files.len());
+    // Drop the decoded textures of each model before opening the next one.
+    for path in files {
+        let entry = match Model::open(&path, &|_, _| {}) {
+            Ok(model) => {
+                warnings += model.scene.warnings.len();
+                model.report()
+            }
+            Err(error) => {
+                failures += 1;
+                json!({"file":filename(&path),"error":format!("{error:#}")})
+            }
+        };
+        reports.push(entry);
+    }
+    Ok((
+        json!({
+            "summary": {"files":reports.len(), "loaded":reports.len()-failures,
+                        "failed":failures, "warnings":warnings},
+            "models":reports
+        }),
+        failures,
+    ))
+}
+
 fn label(name: &str, fallback: &str, index: usize) -> String {
     if name.trim().is_empty() {
         format!("{fallback} {}", index + 1)
@@ -401,20 +448,45 @@ impl Model {
 
     pub fn report(&self) -> Value {
         let s = &self.scene;
+        let materials = s.materials.iter().map(|m| {
+            let (alpha,threshold) = match m.alpha {
+                Alpha::Opaque => ("OPAQUE",None),
+                Alpha::Mask(value) => ("MASK",Some(value)),
+                Alpha::Blend => ("BLEND",None),
+            };
+            let maps = m.maps.iter().enumerate().filter_map(|(i,map)| {
+                map.map(|v| (CHANNELS[i].to_owned(),json!(v.image)))
+            }).collect::<serde_json::Map<_,_>>();
+            let slots = m.maps.iter().enumerate().filter_map(|(i,map)| {
+                map.map(|v|json!({
+                    "usage":CHANNELS[i], "image":v.image, "uv_set":v.uv_set,
+                    "channel":match i {
+                        COLOR => "rgba",
+                        NORMAL | EMISSION => "rgb",
+                        _ => ["r","g","b","a"].get(v.channel as usize).copied().unwrap_or("r")
+                    }
+                }))
+            }).collect::<Vec<_>>();
+            json!({"name":m.name, "base_color":m.base.to_array(), "emissive":m.emissive.to_array(),
+                "roughness":m.roughness, "metallic":m.metallic, "alpha_mode":alpha, "alpha_cutoff":threshold,
+                "double_sided":m.double_sided,"unlit":m.unlit,"maps":maps,"texture_slots":slots})
+        }).collect::<Vec<_>>();
         json!({
             "file": filename(&self.path), "bytes": self.bytes,
             "format":self.format, "generator":self.creator,
             "bounds_rest_m": {"min":self.bounds.min.to_array(),"max":self.bounds.max.to_array(),"size":self.bounds.size().to_array()},
             "counts":{"meshes":s.meshes.len(),"vertices":s.vertices(),"triangles":s.triangles(),
                 "primitives":s.sections.len(),"materials":s.materials.len(),"images":s.images.len(),
-                "loaded_images":s.loaded_images(),"bones":s.bones(),"animations":self.clips.len()},
+                "loaded_images":s.loaded_images(), "missing_images":s.images.len()-s.loaded_images(),
+                "nodes":s.nodes.len(),"bones":s.bones(),"animations":self.clips.len()},
             "meshes": s.meshes.iter().map(|m|json!({"name":m.name,"node":m.node,"vertices":m.vertices,
-                "triangles":m.triangles,"uv_sets":m.uv_sets,"skin":m.skinned,"morph_targets":m.shapes})).collect::<Vec<_>>(),
+                "triangles":m.triangles,"uv_sets":m.uv_sets,"skin":m.skinned,"morph_targets":m.shapes,"visible":m.visible})).collect::<Vec<_>>(),
+            "primitives":s.sections.iter().map(|part|json!({"mesh":part.mesh,"material":part.material,
+                "triangles":part.indices.len()/3})).collect::<Vec<_>>(),
             "nodes": s.nodes.iter().map(|n|json!({"name":n.name,"bone":n.bone,"parent":n.parent})).collect::<Vec<_>>(),
             "animations":self.clips.iter().map(|c|json!({"name":c.name,"seconds":c.duration,"step_fps":c.fps})).collect::<Vec<_>>(),
-            "materials":s.materials.iter().map(|m|json!({"name":m.name,"base_color":m.base.to_array(),
-                "maps":m.maps.iter().enumerate().filter_map(|(i,map)|map.map(|v| (CHANNELS[i].to_owned(),json!(v.image)))).collect::<serde_json::Map<_,_>>() })).collect::<Vec<_>>(),
-            "images":s.images.iter().map(|im|json!({"name":im.name,"embedded":im.embedded,"width":im.width,"height":im.height,"has_alpha":im.transparent})).collect::<Vec<_>>(),
+            "materials":materials,
+            "images":s.images.iter().map(|im|json!({"name":im.name,"embedded":im.embedded,"loaded":im.width>0,"width":im.width,"height":im.height,"has_alpha":im.transparent})).collect::<Vec<_>>(),
             "warnings":s.warnings,
         })
     }
