@@ -1,6 +1,47 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
+fn check_static_flex(path: &str) -> Result<Model> {
+    let m = Model::open(Path::new(path), &|_, _| {})?;
+    let reference: std::collections::BTreeMap<String, [[f32; 3]; 2]> =
+        serde_json::from_str(FLEX_BOUNDS)?;
+    let [lo, hi] = reference["Bend_15"];
+    assert_eq!(m.scene.triangles(), 2800);
+    assert!(m.clips.is_empty() && m.scene.bones() == 0);
+    assert!(
+        m.bounds.min.abs_diff_eq(lo.into(), 1e-5),
+        "{path} {:?}",
+        m.bounds
+    );
+    assert!(
+        m.bounds.max.abs_diff_eq(hi.into(), 1e-5),
+        "{path} {:?}",
+        m.bounds
+    );
+    assert!(m.scene.warnings.is_empty(), "{:?}", m.scene.warnings);
+    Ok(m)
+}
+
+#[test]
+fn obj_loads_wavefront_materials_and_triangulates_quads() -> Result<()> {
+    let m = check_static_flex("tests/fixtures/static/Flex.obj")?;
+    assert_eq!(m.scene.materials.len(), 4);
+    let aqua = m
+        .scene
+        .materials
+        .iter()
+        .find(|mat| mat.name == "M_Aqua")
+        .unwrap();
+    assert!(
+        aqua.base
+            .abs_diff_eq(Vec4::new(0.026, 0.55, 0.48, 1.), 1e-5),
+        "{:?}",
+        aqua.base
+    );
+    assert_eq!(m.scene.meshes[0].uv_sets, 1);
+    Ok(())
+}
+
 #[test]
 fn directory_scan_is_sorted_non_recursive_and_links_meshes_to_materials() -> Result<()> {
     let (report, failed) = scan_dir(Path::new("tests/fixtures"))?;

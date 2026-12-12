@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub enum Source<'a> {
     Bytes(&'a [u8]),
     Uri(&'a str),
-    File(&'a str),
+    File(&'a str, &'a [PathBuf]),
 }
 
 pub struct Input<'a> {
@@ -17,7 +17,7 @@ pub struct Input<'a> {
     pub source: Source<'a>,
 }
 
-fn relative_file(model: &Path, name: &str) -> Result<Vec<u8>> {
+pub(super) fn local_file(model: &Path, name: &str) -> Result<PathBuf> {
     let dir = model.parent().unwrap_or_else(|| Path::new("."));
     let name = name.replace('\\', "/");
     let leaf = name.rsplit('/').next().unwrap_or("");
@@ -33,11 +33,15 @@ fn relative_file(model: &Path, name: &str) -> Result<Vec<u8>> {
     candidates.push(model.with_extension("fbm").join(leaf));
     for path in candidates {
         if path.is_file() {
-            return std::fs::read(&path)
-                .with_context(|| format!("Could not read {}", path.display()));
+            return Ok(path);
         }
     }
     bail!("File not found · {leaf}")
+}
+
+fn relative_file(model: &Path, name: &str) -> Result<Vec<u8>> {
+    let path = local_file(model, name)?;
+    std::fs::read(&path).with_context(|| format!("Could not read {}", path.display()))
 }
 
 pub fn read_uri(model: &Path, uri: &str) -> Result<Vec<u8>> {
@@ -73,7 +77,15 @@ fn read(model: &Path, input: &Input<'_>) -> Result<RgbaImage> {
     match input.source {
         Source::Bytes(data) => decode(&input.name, data),
         Source::Uri(uri) => decode(&input.name, &read_uri(model, uri)?),
-        Source::File(path) => decode(path, &relative_file(model, path)?),
+        Source::File(path, libraries) => {
+            // Wavefront texture paths are typically relative to the .mtl.
+            for library in libraries {
+                if let Ok(bytes) = relative_file(library, path) {
+                    return decode(path, &bytes);
+                }
+            }
+            decode(path, &relative_file(model, path)?)
+        }
     }
 }
 

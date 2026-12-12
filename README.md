@@ -1,6 +1,6 @@
 # RustView
 
-A lightweight desktop viewer for FBX, GLB and glTF 2.0, built in Rust. Open a file, inspect its meshes and textures, and play embedded animations. Models stay on your machine.
+A lightweight desktop viewer for FBX, GLB, glTF 2.0 and Wavefront OBJ, built in Rust. Open a file, inspect its meshes and textures, and play embedded animations. Models stay on your machine.
 
 ![RustView showing the Bend animation of the included Flex model](docs/RustView.png)
 
@@ -100,6 +100,8 @@ try {
 The glTF importer supports Draco, Meshopt (EXT and KHR), quantized attributes, morph targets and WebP textures. It shows the default scene and uses up to two UV sets. External buffers and textures must be available locally. Files that require BasisU/KTX2 textures are currently unsupported.
 
 Studio lighting and nonstandard FBX material properties can differ from the authoring application. RustView treats transparency in FBX base color textures as a cutout mask.
+
+Wavefront OBJ uses a Y-up coordinate system with one unit per meter in RustView. Keep the referenced MTL files next to the model or in the folders specified by `mtllib`. The loader searches for texture files relative to the material library and the OBJ.
 
 ## License
 

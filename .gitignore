@@ -8,6 +8,10 @@
 *.fbx
 *.bin
 *.blend*
+*.obj
+*.mtl
+*.stl
+*.ply
 *.scan.json
 /*.png
 /*.fbx.json
@@ -18,3 +22,5 @@ __pycache__/
 !/tests/fixtures/Flex.glb
 !/tests/fixtures/Flex.fbx
 !/tests/fixtures/compressed/Flex-*.glb
+!/tests/fixtures/static/Flex.obj
+!/tests/fixtures/static/Flex.mtl

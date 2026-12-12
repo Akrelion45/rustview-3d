@@ -303,8 +303,10 @@ pub struct Model {
 }
 
 type Progress<'a> = &'a (dyn Fn(&str, f32) + Sync);
+pub const EXTENSIONS: &[&str] = &["fbx", "glb", "gltf", "obj"];
+pub const FORMAT_LABEL: &str = "FBX   ·   GLB   ·   glTF   ·   OBJ";
 pub fn supported(path: &Path) -> bool {
-    matches!(extension(path).as_str(), "fbx" | "glb" | "gltf")
+    EXTENSIONS.contains(&extension(path).as_str())
 }
 pub fn extension(path: &Path) -> String {
     path.extension()
@@ -381,7 +383,7 @@ impl Model {
             ensure!(!data.is_empty(), "The file is empty.");
             progress("Inspecting scene", 0.08);
             let mut model = match extension(path).as_str() {
-                "fbx" => fbx::read(path, &data, progress)?,
+                "fbx" | "obj" => fbx::read(path, &data, progress)?,
                 "glb" | "gltf" => gltf::read(path, &data, progress)?,
                 _ => bail!("Unknown format"),
             };

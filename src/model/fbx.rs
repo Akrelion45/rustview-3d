@@ -35,7 +35,7 @@ fn matrix(m: fb::Matrix) -> Mat4 {
     ])
 }
 fn error(e: fb::Error) -> anyhow::Error {
-    anyhow::anyhow!("FBX – {e:?}")
+    anyhow::anyhow!("ufbx – {e:?}")
 }
 
 #[test]
@@ -439,7 +439,63 @@ fn read_mesh(src: &fb::Scene, node: &fb::Node, mesh: &fb::Mesh, scene: &mut Scen
     Ok(native)
 }
 
+// Pass material libraries explicitly so the same local-only texture lookup
+// applies to OBJ and FBX. An OBJ may name several libraries on one line.
+fn obj_libraries(path: &Path, data: &[u8], scene: &mut Scene) -> (Vec<PathBuf>, Vec<u8>) {
+    let mut libraries = Vec::new();
+    for line in data.split(|&v| v == b'\n') {
+        let Some(tail) = line.trim_ascii_start().strip_prefix(b"mtllib") else {
+            continue;
+        };
+        if !tail.first().is_some_and(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let text = String::from_utf8_lossy(tail);
+        let name = text
+            .split('#')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches('"');
+        if let Ok(file) = images::local_file(path, name) {
+            libraries.push(file);
+        } else {
+            for part in name.split_whitespace() {
+                match images::local_file(path, part.trim_matches('"')) {
+                    Ok(file) => libraries.push(file),
+                    Err(_) => scene
+                        .warnings
+                        .push(format!("Missing material library · {part}")),
+                }
+            }
+        }
+    }
+    if libraries.is_empty() && path.with_extension("mtl").is_file() {
+        libraries.push(path.with_extension("mtl"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    libraries.retain(|p| seen.insert(p.clone()));
+    let mut materials = Vec::new();
+    for lib in &libraries {
+        match std::fs::read(lib) {
+            Ok(bytes) => {
+                materials.extend_from_slice(&bytes);
+                materials.push(b'\n');
+            }
+            Err(e) => scene.warnings.push(format!("{} · {e}", filename(lib))),
+        }
+    }
+    (libraries, materials)
+}
+
 pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<Model> {
+    let is_obj = extension(path) == "obj";
+    let mut scene = Scene::default();
+    let (libraries, materials) = if is_obj {
+        obj_libraries(path, data, &mut scene)
+    } else {
+        Default::default()
+    };
     let src = fb::load_memory(
         data,
         fb::LoadOpts {
@@ -450,22 +506,32 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
             normalize_tangents: true,
             clean_skin_weights: true,
             use_blender_pbr_material: true,
-            file_format: fb::FileFormat::Fbx,
+            file_format: if is_obj {
+                fb::FileFormat::Obj
+            } else {
+                fb::FileFormat::Fbx
+            },
+            obj_mtl_data: materials.as_slice().into(),
+            obj_unit_meters: 1.,
+            obj_axes: fb::axes_right_handed_y_up(),
             ..Default::default()
         },
     )
     .map_err(error)?;
-    let format = format!(
-        "FBX {} · {}",
-        src.metadata.version,
-        if src.metadata.ascii {
-            "ASCII"
-        } else {
-            "Binary"
-        }
-    );
+    let format = if is_obj {
+        "OBJ · Wavefront".into()
+    } else {
+        format!(
+            "FBX {} · {}",
+            src.metadata.version,
+            if src.metadata.ascii {
+                "ASCII"
+            } else {
+                "Binary"
+            }
+        )
+    };
     let creator = src.metadata.creator.to_string();
-    let mut scene = Scene::default();
     for w in &src.metadata.warnings {
         scene.warnings.push(w.description.to_string());
     }
@@ -495,7 +561,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
             };
             let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_string();
             let source = if f.content.is_empty() {
-                images::Source::File(path)
+                images::Source::File(path, &libraries)
             } else {
                 images::Source::Bytes(&f.content)
             };

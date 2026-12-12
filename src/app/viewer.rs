@@ -494,13 +494,7 @@ impl App {
             outline(ui, r.shrink(12.), 12, TEAL);
             glyph(ui, pos2(x, y - 37.), icon::FILE_ARROW_DOWN, 43., TEAL);
             center(ui, pos2(x, y + 14.), "Drop model here", strong(22.), TEXT);
-            center(
-                ui,
-                pos2(x, y + 50.),
-                "FBX   ·   GLB   ·   glTF",
-                font(15.),
-                DIM,
-            );
+            center(ui, pos2(x, y + 50.), model::FORMAT_LABEL, font(15.), DIM);
         }
     }
     pub(super) fn dialogs(&mut self, ctx: &egui::Context) {

@@ -30,9 +30,10 @@ impl App {
         } else {
             dialog
                 .set_title("Open 3D model")
-                .add_filter("3D models", &["fbx", "glb", "gltf"])
+                .add_filter("3D models", model::EXTENSIONS)
                 .add_filter("FBX", &["fbx"])
                 .add_filter("glTF", &["glb", "gltf"])
+                .add_filter("Wavefront OBJ", &["obj"])
                 .pick_file()
         };
         if let Some(path) = result {
@@ -508,7 +509,7 @@ impl App {
                     text(
                         ui,
                         pos2(r.left() + 16., y),
-                        "FBX   ·   GLB   ·   glTF",
+                        model::FORMAT_LABEL,
                         font(12.5),
                         DIM,
                     );
