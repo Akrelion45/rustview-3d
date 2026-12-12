@@ -110,6 +110,7 @@ def main():
     with ZipFile(archive, "w", compression=ZIP_DEFLATED, compresslevel=9) as package:
         for name in ("RustView.exe", "README.md", "LICENSE", "docs/RustView.png",
                      "tests/fixtures/Flex.fbx", "tests/fixtures/Flex.glb",
+                     "tests/fixtures/external/Flex.gltf", "tests/fixtures/external/Flex data.bin",
                      "tests/fixtures/static/Flex.obj", "tests/fixtures/static/Flex.mtl",
                      "tests/fixtures/static/Flex.ply", "tests/fixtures/static/Flex.stl"):
             package.write(ROOT / name, name)

@@ -1,7 +1,7 @@
 /target/
 /RustView.exe
 /RustView*.zip
-/Pruefung/
+/Reports/
 *.pdb
 *.glb
 *.gltf
@@ -21,6 +21,8 @@ __pycache__/
 /Textures/
 !/tests/fixtures/Flex.glb
 !/tests/fixtures/Flex.fbx
+!/tests/fixtures/external/Flex.gltf
+!/tests/fixtures/external/Flex data.bin
 !/tests/fixtures/compressed/Flex-*.glb
 !/tests/fixtures/static/Flex.obj
 !/tests/fixtures/static/Flex.mtl

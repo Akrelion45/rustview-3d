@@ -312,6 +312,11 @@ fn animated_glb_matches_blender_at_ten_frames() -> Result<()> {
 }
 
 #[test]
+fn gltf_with_external_buffer_and_escaped_path_matches_blender() -> Result<()> {
+    check_flex("tests/fixtures/external/Flex.gltf", FLEX_BOUNDS)
+}
+
+#[test]
 fn animated_fbx_matches_blender_at_ten_frames() -> Result<()> {
     check_flex("tests/fixtures/Flex.fbx", FLEX_BOUNDS)
 }

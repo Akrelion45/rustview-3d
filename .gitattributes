@@ -2,5 +2,6 @@
 *.png binary
 *.fbx binary
 *.glb binary
+*.bin binary
 *.stl binary
 *.ply binary

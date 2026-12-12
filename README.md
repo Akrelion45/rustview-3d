@@ -16,14 +16,14 @@ A lightweight desktop viewer built in Rust. Open a model, inspect its meshes and
 
 On Windows, start **RustView.exe** and drop a file or folder into the window. You can also use **Open** or press **Ctrl+O**. On startup, RustView looks for supported files next to the executable, then in the working directory. It opens the first model in alphabetical order.
 
-Try [Flex.fbx](tests/fixtures/Flex.fbx) and [Flex.glb](tests/fixtures/Flex.glb) to compare the same animated object across formats. Use **Page Up** and **Page Down** to cycle between files in the folder.
+Try [Flex.fbx](tests/fixtures/Flex.fbx) and [Flex.glb](tests/fixtures/Flex.glb) to compare the same animated object across formats. Use **Page Up** and **Page Down** to cycle between files in the folder. The [external glTF example](tests/fixtures/external) needs both files in the same folder.
 
 The first animation plays automatically. Select another clip on the right, drag the playhead to scrub, or step through the animation one frame at a time. Click the figure next to **Animations** for the rest pose. On a static model, **Space** toggles the turntable.
 
 ## Inspect a scene
 
 - **Model** shows rest dimensions in meters, geometry counts, bones, materials and animation clips.
-- **Scene** lets you find, hide and frame individual meshes or inspect the skeleton. It appears for models with multiple meshes or bones.
+- **Scene** lets you find, hide and frame individual meshes or inspect the skeleton.
 - **Materials** shows texture previews, resolutions and channel assignments. Hover over the warning icon in the status bar to see any load errors.
 - **View controls** switch between material, clay, base color and normals. Toggle the wireframe or skeleton, adjust the lighting, then save a PNG or a JSON report.
 
@@ -90,7 +90,7 @@ cargo clippy --locked --release --all-features --all-targets -- -D warnings
 cargo test --locked --release
 ```
 
-The [animated Flex fixtures](tests/fixtures) have six bones and two clips. The tests compare the bounding boxes of ten poses in each of five exports with measurements from Blender. The Draco and Meshopt versions use measurements from the corresponding reimported file to account for lossy compression. All 50 comparisons use a tolerance of 0.01 mm. The [static exports](tests/fixtures/static) use frame 15 of Bend as a common reference.
+The [animated Flex fixtures](tests/fixtures) have six bones and two clips. The tests compare the bounding boxes of ten poses in each of six files with measurements from Blender. The Draco and Meshopt versions use measurements from the corresponding reimported file to account for lossy compression. All 60 comparisons use a tolerance of 0.01 mm. The [static exports](tests/fixtures/static) use frame 15 of Bend as a common reference.
 
 An optional test drives the application's own window and writes screenshots to `target/`. Run it at the default window size on a display with at least 1360 × 860 logical pixels of usable space.
 
