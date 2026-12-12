@@ -27,7 +27,7 @@ The first animation plays automatically. Select another clip on the right, drag 
 - **Materials** shows texture previews, resolutions and channel assignments. Hover over the warning icon in the status bar to see any load errors.
 - **View controls** switch between material, clay, base color and normals. Toggle the wireframe or skeleton, adjust the lighting, then save a PNG or a JSON report.
 
-RustView counts FBX control points, glTF positions per mesh primitive and three corners per STL facet. UV seams and material boundaries can increase the vertex count. The triangle count reflects triangulated geometry. Mesh instances are counted once per scene node. Point clouds have a separate point count and an adjustable point size in the view settings.
+RustView counts FBX control points, glTF positions per mesh primitive and three corners per STL facet. UV seams and material boundaries can increase the vertex count. Dimensions and camera framing use only vertices referenced by the geometry. The triangle count reflects triangulated geometry. Mesh instances are counted once per scene node. Point clouds have a separate point count and an adjustable point size in the view settings.
 
 ## Controls
 

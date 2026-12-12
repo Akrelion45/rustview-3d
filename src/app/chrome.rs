@@ -475,7 +475,13 @@ impl App {
                             m.creator
                         ));
                     }
-                    if r.width() > 1000. {
+                    let stats = geometry_summary(m.scene.triangles(), m.scene.points());
+                    let stats_width = ui
+                        .painter()
+                        .layout_no_wrap(stats.clone(), font(12.5), DIM)
+                        .size()
+                        .x;
+                    if r.width() > 1000_f32.max((stats_width + 310.) * 2.) {
                         for (dx, ic, s) in [
                             (-190., icon::MOUSE_LEFT_CLICK, "Orbit"),
                             (-91., icon::MOUSE_RIGHT_CLICK, "Pan"),
@@ -487,11 +493,6 @@ impl App {
                             text(ui, pos2(x + 14., y), s, font(12.5), DIM);
                         }
                     }
-                    let stats = if m.scene.points() > 0 && m.scene.triangles() == 0 {
-                        format!("{} points", number(m.scene.points()))
-                    } else {
-                        format!("{} triangles", number(m.scene.triangles()))
-                    };
                     let playing = doc.player.playing || doc.rotate;
                     let state = if playing && self.fps.2 > 0. {
                         format!("{:.0} FPS", self.fps.2)

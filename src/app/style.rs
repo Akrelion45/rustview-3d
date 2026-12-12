@@ -251,6 +251,19 @@ pub fn pill(ui: &egui::Ui, r: Rect, label: &str, c: Color32) {
     box_fill(ui, r, 5, c.gamma_multiply(0.14));
     center(ui, r.center(), label, strong(11.5), c);
 }
+pub fn geometry_summary(triangles: usize, points: usize) -> String {
+    let count = |n, noun| format!("{} {noun}{}", number(n), if n == 1 { "" } else { "s" });
+    match (triangles, points) {
+        (_, 0) => count(triangles, "triangle"),
+        (0, _) => count(points, "point"),
+        _ => format!(
+            "{}  ·  {}",
+            count(triangles, "triangle"),
+            count(points, "point")
+        ),
+    }
+}
+
 pub fn number(n: usize) -> String {
     let mut s = n.to_string();
     let mut i = s.len();

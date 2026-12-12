@@ -206,6 +206,7 @@ fn read_mesh(
         node: n.index(),
         vertices: 0,
         triangles: 0,
+        points: 0,
         skinned: n.skin().is_some(),
         uv_sets: 0,
         shapes: 0,
@@ -336,7 +337,9 @@ fn read_mesh(
         }
         meta.shapes = meta.shapes.max(shapes.len());
         meta.vertices += vertices.len();
-        if !point_cloud {
+        if point_cloud {
+            meta.points += indices.len();
+        } else {
             meta.triangles += indices.len() / 3;
         }
         // glTF specifies flat shading when no vertex normals are given.

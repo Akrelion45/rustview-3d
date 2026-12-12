@@ -431,6 +431,7 @@ fn read_mesh(src: &fb::Scene, node: &fb::Node, mesh: &fb::Mesh, scene: &mut Scen
         node: node.element.typed_id as usize,
         vertices: mesh.num_vertices,
         triangles,
+        points: 0,
         uv_sets: mesh.uv_sets.len(),
         skinned: skin.is_some(),
         shapes: mesh.blend_deformers.iter().map(|d| d.channels.len()).sum(),

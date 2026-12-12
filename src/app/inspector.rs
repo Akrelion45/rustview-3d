@@ -147,13 +147,14 @@ impl Inspector {
             &tag,
             TEAL,
         );
-        let metrics = [
-            (icon::CUBE, "Meshes", number(s.meshes.len())),
-            if s.points() > 0 && s.triangles() == 0 {
-                (icon::DOTS_NINE, "Points", number(s.points()))
-            } else {
-                (icon::TRIANGLE, "Triangles", number(s.triangles()))
-            },
+        let mut metrics = vec![(icon::CUBE, "Meshes", number(s.meshes.len()))];
+        if s.triangles() > 0 || s.points() == 0 {
+            metrics.push((icon::TRIANGLE, "Triangles", number(s.triangles())));
+        }
+        if s.points() > 0 {
+            metrics.push((icon::DOTS_NINE, "Points", number(s.points())));
+        }
+        metrics.extend([
             (icon::DOTS_NINE, "Vertices", number(s.vertices())),
             (icon::BONE, "Bones", number(s.bones())),
             (icon::STACK, "Materials", number(s.materials.len())),
@@ -166,7 +167,7 @@ impl Inspector {
                     format!("{} / {}", s.loaded_images(), s.images.len())
                 },
             ),
-        ];
+        ]);
         for (i, (ic, title, value)) in metrics.iter().enumerate() {
             let cy = y + header + row * (i as f32 + 0.5);
             glyph(ui, pos2(x + 26., cy), ic, 16., DIM);
@@ -176,14 +177,14 @@ impl Inspector {
                 pos2(r.right() - 20., cy),
                 value,
                 strong(14.),
-                if i == 5 && s.loaded_images() != s.images.len() {
+                if i + 1 == metrics.len() && s.loaded_images() != s.images.len() {
                     GOLD
                 } else {
                     TEXT
                 },
             );
         }
-        let bottom = y + header + 6. * row + if short { 4. } else { 10. };
+        let bottom = y + header + metrics.len() as f32 * row + if short { 4. } else { 10. };
         let dims = rect(x + 16., bottom, w - 32., if short { 31. } else { 38. });
         box_fill(ui, dims, 6, RAISED);
         let scale = doc.model.bounds.size();
@@ -454,15 +455,18 @@ impl Inspector {
                         strong(14.),
                         if active { TEXT } else { DIM },
                     );
-                    text(
-                        ui,
-                        pos2(x + 37., y + 10.),
-                        &format!(
-                            "{} triangles  ·  {} UV set{}",
-                            number(mesh.triangles),
+                    let mut details = geometry_summary(mesh.triangles, mesh.points);
+                    if mesh.uv_sets > 0 {
+                        details += &format!(
+                            "  ·  {} UV set{}",
                             mesh.uv_sets,
                             if mesh.uv_sets == 1 { "" } else { "s" }
-                        ),
+                        );
+                    }
+                    limited(
+                        ui,
+                        rect(x + 37., y, r.width() - 76., 20.),
+                        &details,
                         font(12.),
                         DIM,
                     );
@@ -484,7 +488,7 @@ impl Inspector {
                         doc.camera.fit(b);
                         doc.auto_frame = false;
                     }
-                    resp.on_hover_text(format!("Frame {}", mesh.name));
+                    resp.on_hover_text(format!("Frame {}\n{details}", mesh.name));
                 }
                 let count = s.bones();
                 if count > 0 {

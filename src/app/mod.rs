@@ -244,7 +244,12 @@ impl Document {
             && let Some(i) = self.player.clip
         {
             let duration = self.model.clips[i].duration;
-            let stride = scene.vertices().div_ceil(12500).max(1);
+            let indices = scene
+                .sections
+                .iter()
+                .map(|s| s.indices.len())
+                .sum::<usize>();
+            let stride = indices.div_ceil(12500).max(1);
             for k in 0..=10 {
                 if let Ok(pose) = self.model.sample(Some(i), duration * k as f64 / 10.) {
                     frame.include(scene, &pose, stride, |p| self.settings.visible(p));

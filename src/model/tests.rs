@@ -233,6 +233,61 @@ fn read_json(root: &Value) -> Result<Model> {
 }
 
 #[test]
+fn shared_buffers_count_source_vertices_but_only_frame_referenced_geometry() -> Result<()> {
+    let mut data = Vec::new();
+    let positions = [
+        [-1_f32, 0., 0.],
+        [1., 0., 0.],
+        [0., 2., 0.],
+        [0., 1., 1.],
+        [300., 300., 300.],
+    ];
+    for v in positions.into_iter().chain([[0., 0., 1.]; 5]) {
+        for component in v {
+            data.extend(component.to_le_bytes());
+        }
+    }
+    data.extend([0, 1, 2, 3]);
+    let root = json!({
+        "asset":{"version":"2.0"},
+        "buffers":[{"uri":format!("data:application/octet-stream;base64,{}", STANDARD.encode(&data)),"byteLength":data.len()}],
+        "bufferViews":[
+            {"buffer":0,"byteLength":60}, {"buffer":0,"byteOffset":60,"byteLength":60},
+            {"buffer":0,"byteOffset":120,"byteLength":4}
+        ],
+        "accessors":[
+            {"bufferView":0,"type":"VEC3","componentType":5126,"count":5,"min":[-1,0,0],"max":[300,300,300]},
+            {"bufferView":1,"type":"VEC3","componentType":5126,"count":5},
+            {"bufferView":2,"type":"SCALAR","componentType":5121,"count":3},
+            {"bufferView":2,"byteOffset":3,"type":"SCALAR","componentType":5121,"count":1}
+        ],
+        "meshes":[{"primitives":[
+            {"attributes":{"POSITION":0,"NORMAL":1},"indices":2},
+            {"attributes":{"POSITION":0},"indices":3,"mode":0}
+        ]}],
+        "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}]
+    });
+    let m = read_json(&root)?;
+    let report = m.report();
+    assert_eq!(report["meshes"][0]["points"], 1);
+    assert_eq!(report["meshes"][0]["triangles"], 1);
+    assert_eq!(report["meshes"][0]["vertices"], 10);
+    let pose = m.sample_inner(None, 0.)?;
+    let scene = &m.scene;
+    let bounds = pose.bounds(scene, |_| true);
+    assert_eq!(bounds.min, Vec3::new(-1., 0., 0.));
+    assert_eq!(bounds.max, Vec3::new(1., 2., 1.));
+    assert_eq!(pose.bounds(scene, |part| !part.point_cloud).max.z, 0.);
+    let mut camera = crate::camera::Camera::default();
+    camera.reset(bounds);
+    let mut framing = crate::camera::Framing::new(&camera);
+    framing.include(scene, &pose, 1, |_| true);
+    framing.apply(&mut camera);
+    assert!(camera.distance < 10.);
+    Ok(())
+}
+
+#[test]
 fn gltf_animated_points_stay_points() -> Result<()> {
     let mut root = triangle();
     root["meshes"][0]["primitives"][0]["mode"] = json!(0);

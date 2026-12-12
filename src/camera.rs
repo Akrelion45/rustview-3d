@@ -54,14 +54,14 @@ impl Framing {
         step: usize,
         visible: impl Fn(&Section) -> bool,
     ) {
-        for (i, p) in scene
+        for (i, _) in scene
             .sections
             .iter()
             .enumerate()
             .filter(|(_, p)| visible(p))
         {
-            for v in pose.vertices(scene, i).iter().step_by(step.max(1)) {
-                self.add(pose.position(scene, p.mesh, v));
+            for p in pose.drawn_positions(scene, i, step) {
+                self.add(p);
             }
         }
         if scene.sections.is_empty() {

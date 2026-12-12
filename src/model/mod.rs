@@ -117,6 +117,7 @@ pub struct Mesh {
     pub node: usize,
     pub vertices: usize,
     pub triangles: usize,
+    pub points: usize,
     pub uv_sets: usize,
     pub skinned: bool,
     pub shapes: usize,
@@ -154,6 +155,14 @@ pub struct Section {
     pub fbx_corners: Vec<u32>,
 }
 impl Section {
+    pub fn points(&self) -> usize {
+        if self.point_cloud {
+            self.indices.len()
+        } else {
+            0
+        }
+    }
+
     pub fn triangles(&self) -> usize {
         if self.point_cloud {
             0
@@ -185,11 +194,7 @@ impl Scene {
         self.meshes.iter().map(|m| m.triangles).sum()
     }
     pub fn points(&self) -> usize {
-        self.sections
-            .iter()
-            .filter(|part| part.point_cloud)
-            .map(|p| p.indices.len())
-            .sum()
+        self.meshes.iter().map(|m| m.points).sum()
     }
     pub fn loaded_images(&self) -> usize {
         self.images.iter().filter(|im| im.width > 0).count()
@@ -274,16 +279,32 @@ impl Pose {
         sum
     }
 
+    // A glTF primitive can use just part of a shared vertex buffer. Count
+    // the declared vertices in reports, but only measure drawn positions.
+    pub fn drawn_positions<'a>(
+        &'a self,
+        scene: &'a Scene,
+        index: usize,
+        step: usize,
+    ) -> impl Iterator<Item = Vec3> + 'a {
+        let part = &scene.sections[index];
+        let vertices = self.vertices(scene, index);
+        part.indices
+            .iter()
+            .step_by(step.max(1))
+            .map(move |&i| self.position(scene, part.mesh, &vertices[i as usize]))
+    }
+
     pub fn bounds(&self, scene: &Scene, visible: impl Fn(&Section) -> bool) -> Bounds {
         let mut b = Bounds::default();
-        for (i, section) in scene
+        for (i, _) in scene
             .sections
             .iter()
             .enumerate()
             .filter(|(_, s)| visible(s))
         {
-            for v in self.vertices(scene, i) {
-                b.add(self.position(scene, section.mesh, v));
+            for p in self.drawn_positions(scene, i, 1) {
+                b.add(p);
             }
         }
         if !b.valid() && scene.sections.is_empty() {
@@ -500,9 +521,9 @@ impl Model {
                 "loaded_images":s.loaded_images(), "missing_images":s.images.len()-s.loaded_images(),
                 "nodes":s.nodes.len(),"bones":s.bones(),"animations":self.clips.len(),"points":s.points()},
             "meshes": s.meshes.iter().map(|m|json!({"name":m.name,"node":m.node,"vertices":m.vertices,
-                "triangles":m.triangles,"uv_sets":m.uv_sets,"skin":m.skinned,"morph_targets":m.shapes,"visible":m.visible})).collect::<Vec<_>>(),
+                "triangles":m.triangles,"points":m.points,"uv_sets":m.uv_sets,"skin":m.skinned,"morph_targets":m.shapes,"visible":m.visible})).collect::<Vec<_>>(),
             "primitives":s.sections.iter().map(|part|json!({"mesh":part.mesh,"material":part.material,
-                "triangles":part.triangles(),"points":if part.point_cloud {part.indices.len()}else{0}})).collect::<Vec<_>>(),
+                "triangles":part.triangles(),"points":part.points()})).collect::<Vec<_>>(),
             "nodes": s.nodes.iter().map(|n|json!({"name":n.name,"bone":n.bone,"parent":n.parent})).collect::<Vec<_>>(),
             "animations":self.clips.iter().map(|c|json!({"name":c.name,"seconds":c.duration,"step_fps":c.fps})).collect::<Vec<_>>(),
             "materials":materials,

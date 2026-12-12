@@ -46,6 +46,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
         node: 0,
         vertices: part.vertices.len(),
         triangles: part.triangles(),
+        points: part.points(),
         uv_sets,
         skinned: false,
         shapes: 0,
