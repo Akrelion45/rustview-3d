@@ -123,7 +123,7 @@ fn webp_and_missing_image_are_reported_separately() -> Result<()> {
             .push(json!("EXT_texture_webp"));
     }
     root["images"] = json!([{"uri":format!("data:image/webp;base64,{}",STANDARD.encode(bytes))},
-                            {"uri":"missing-test-image-9e349e0.png"}]);
+                            {"uri":"missing-test-image%20Pr%C3%BCfung-9e349e0.png"}]);
     root["textures"] = json!([{"extensions":{"EXT_texture_webp":{"source":0}}},{"source":1}]);
     root["materials"] = json!([{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"normalTexture":{"index":1}}]);
     root["meshes"][0]["primitives"][0]["material"] = json!(0);
@@ -132,7 +132,11 @@ fn webp_and_missing_image_are_reported_separately() -> Result<()> {
     assert_eq!(m.scene.loaded_images(), 1);
     assert!(m.scene.images[0].embedded && m.scene.images[0].transparent);
     assert_eq!(m.scene.warnings.len(), 1);
-    assert!(m.scene.warnings[0].contains("missing-test-image"));
+    assert_eq!(
+        m.scene.images[1].name,
+        "missing-test-image Prüfung-9e349e0.png"
+    );
+    assert!(m.scene.warnings[0].contains("missing-test-image Prüfung"));
     Ok(())
 }
 

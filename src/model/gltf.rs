@@ -496,7 +496,10 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
                 }
                 g::image::Source::Uri { uri, .. } => {
                     if name.is_empty() && !uri.starts_with("data:") {
-                        name = uri.rsplit('/').next().unwrap_or("").into();
+                        let filename = uri.rsplit(['/', '\\']).next().unwrap_or("");
+                        name = percent_encoding::percent_decode_str(filename)
+                            .decode_utf8_lossy()
+                            .into_owned();
                     }
                     images::Source::Uri(uri)
                 }
