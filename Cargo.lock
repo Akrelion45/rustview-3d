@@ -668,6 +668,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "draco-core"
+version = "2.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8988cf631934c7cb351b4947a7d41eaca56241ec0670101b517c70aaf071e5c"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
+name = "draco-gltf"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0449ac5becdd36bdbbb00ad89e74e06afb56e7e769e34febc357bf2b3ac9a2f"
+dependencies = [
+ "draco-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ecolor"
 version = "0.33.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2435,6 +2454,7 @@ dependencies = [
  "anyhow",
  "base64",
  "bytemuck",
+ "draco-gltf",
  "eframe",
  "egui-phosphor",
  "glam",

@@ -69,6 +69,8 @@ cargo test --locked --release
 
 Unter [tests/fixtures](tests/fixtures) liegt das eigene Testmodell **Flex** als FBX und GLB mit sechs Knochen und zwei Clips. Die Tests vergleichen für beide Formate zehn Posen mit den in Blender gemessenen Geometriegrenzen. Ein optionaler Test bedient die Anwendung im eigenen Fenster und schreibt Kontrollbilder nach `target/`.
 
+Für die Varianten mit Draco und Meshopt wurden die Grenzen nach dem erneuten Import der komprimierten Dateien in Blender gemessen. Die Toleranz beträgt für jede der 50 Posen 0,01 mm.
+
 ```powershell
 $env:RUSTVIEW_SMOKE = "1"
 try {
@@ -80,6 +82,6 @@ try {
 
 ## Hinweise
 
-RustView zeigt bei mehreren glTF-Szenen die Standardszene und wertet die ersten beiden UV-Sets aus. Externe Texturen und Binärdaten müssen lokal vorliegen. Die Studiobeleuchtung und die Zuordnung nicht standardisierter FBX-Materialeigenschaften können sich vom Quellprogramm unterscheiden.
+Die glTF-Unterstützung umfasst auch Draco und Meshopt (EXT und KHR). RustView zeigt bei mehreren glTF-Szenen die Standardszene und wertet die ersten beiden UV-Sets aus. Externe Texturen und Binärdaten müssen lokal vorliegen. Die Studiobeleuchtung und die Zuordnung nicht standardisierter FBX-Materialeigenschaften können sich vom Quellprogramm unterscheiden.
 
 Zum Einsatz kommen unter anderem [ufbx](https://github.com/ufbx/ufbx), [gltf-rs](https://github.com/gltf-rs/gltf), [egui](https://github.com/emilk/egui) und [Phosphor Icons](https://phosphoricons.com/). RustView und die Flex-Testdateien stehen unter der [MIT-Lizenz](LICENSE).

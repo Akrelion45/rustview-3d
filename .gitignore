@@ -11,3 +11,4 @@
 /Textures/
 !/tests/fixtures/Flex.glb
 !/tests/fixtures/Flex.fbx
+!/tests/fixtures/compressed/Flex-*.glb

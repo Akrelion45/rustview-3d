@@ -2,18 +2,41 @@ use super::*;
 
 #[test]
 fn animated_glb_matches_blender_at_ten_frames() -> Result<()> {
-    check_flex("tests/fixtures/Flex.glb", 1e-5)
+    check_flex("tests/fixtures/Flex.glb", FLEX_BOUNDS)
 }
 
 #[test]
 fn animated_fbx_matches_blender_at_ten_frames() -> Result<()> {
-    check_flex("tests/fixtures/Flex.fbx", 1e-5)
+    check_flex("tests/fixtures/Flex.fbx", FLEX_BOUNDS)
 }
 
-fn check_flex(path: &str, tolerance: f32) -> Result<()> {
+#[test]
+fn draco_matches_blender() -> Result<()> {
+    check_flex(
+        "tests/fixtures/compressed/Flex-Draco.glb",
+        include_str!("../../tests/fixtures/compressed/Flex-Draco.bounds.json"),
+    )
+}
+
+#[test]
+fn meshopt_matches_blender() -> Result<()> {
+    for kind in ["EXT", "KHR"] {
+        check_flex(
+            &format!("tests/fixtures/compressed/Flex-Meshopt-{kind}.glb"),
+            include_str!("../../tests/fixtures/compressed/Flex-Meshopt.bounds.json"),
+        )?;
+    }
+    Ok(())
+}
+
+const FLEX_BOUNDS: &str = include_str!("../../tests/fixtures/Flex.bounds.json");
+
+// Lossy exports have their own Blender re-import references. Both meshopt
+// encodings decode to identical positions. Keep the same tolerance for all.
+fn check_flex(path: &str, bounds: &str) -> Result<()> {
     let m = Model::open(Path::new(path), &|_, _| {})?;
     let reference: std::collections::BTreeMap<String, [[f32; 3]; 2]> =
-        serde_json::from_str(include_str!("../../tests/fixtures/Flex.bounds.json"))?;
+        serde_json::from_str(bounds)?;
     assert_eq!(m.clips.len(), 2);
     assert_eq!(m.scene.bones(), 6);
     assert_eq!(m.scene.triangles(), 2800);
@@ -28,7 +51,7 @@ fn check_flex(path: &str, tolerance: f32) -> Result<()> {
                 .bounds(&m.scene, |_| true);
             let error = b.min.distance(lo.into()).max(b.max.distance(hi.into()));
             println!("{key} max deviation = {error:.8} m");
-            assert!(error < tolerance, "{key} {b:?} vs {lo:?} {hi:?}");
+            assert!(error < 1e-5, "{path}: {key} {b:?} vs {lo:?} {hi:?}");
         }
     }
     Ok(())

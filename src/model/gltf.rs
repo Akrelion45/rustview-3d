@@ -1,3 +1,4 @@
+mod buffers;
 mod motion;
 pub(super) use motion::Motion;
 
@@ -297,29 +298,14 @@ fn read_mesh(
 }
 
 pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<Model> {
-    let g::Gltf {
-        document: doc,
-        mut blob,
-    } = g::Gltf::from_slice(data).context("Ungültige oder nicht unterstützte glTF-Datei")?;
+    let (doc, buffers) =
+        buffers::read(path, data).context("Ungültige oder nicht unterstützte glTF-Datei")?;
     let creator = doc.as_json().asset.generator.clone().unwrap_or_default();
     let format = format!(
         "{} · glTF {}",
         extension(path).to_uppercase(),
         doc.as_json().asset.version
     );
-    let mut buffers = Vec::new();
-    for buffer in doc.buffers() {
-        let bytes = match buffer.source() {
-            g::buffer::Source::Bin => blob.take().context("Binärdaten fehlen")?,
-            g::buffer::Source::Uri(uri) => images::read_uri(path, uri)?,
-        };
-        ensure!(
-            bytes.len() >= buffer.length(),
-            "Binärpuffer {} ist zu kurz.",
-            buffer.index()
-        );
-        buffers.push(bytes);
-    }
     for view in doc.views() {
         ensure!(
             view.offset().saturating_add(view.length()) <= buffers[view.buffer().index()].len(),
