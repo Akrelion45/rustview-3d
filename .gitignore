@@ -9,6 +9,11 @@
 *.bin
 *.blend*
 *.scan.json
+/*.png
+/*.fbx.json
+/*.glb.json
+/*.gltf.json
+__pycache__/
 /Textures/
 !/tests/fixtures/Flex.glb
 !/tests/fixtures/Flex.fbx

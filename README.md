@@ -10,6 +10,8 @@ Unter Windows öffnet ein Doppelklick auf **RustView.exe** das erste Modell im P
 
 Ein animiertes Modell startet mit dem ersten Clip. Wähle rechts eine andere Animation aus oder ziehe den Abspielkopf an die gewünschte Stelle. Über die Figur neben **Animationen** gelangst du zur Ruhepose. Bei statischen Modellen schaltet die Leertaste die automatische Drehung ein und aus.
 
+Zum Ausprobieren liegen zwei Versionen desselben animierten Modells in [tests/fixtures](tests/fixtures). Ziehe **Flex.fbx** oder **Flex.glb** auf das Fenster. Mit **Bild ↑** und **Bild ↓** kannst du zwischen den Formaten wechseln.
+
 ## Modell untersuchen
 
 - **Modell** zeigt Abmessungen in Metern, Geometrie, Knochen, Materialien und Animationen. Die Maße beziehen sich auf die Ruhepose.
@@ -46,6 +48,16 @@ Benötigt werden Rust 1.90 oder neuer, ein C-Compiler für ufbx und für die 3D-
 cargo build --release --locked
 .\target\release\rustview.exe .\tests\fixtures\Flex.glb
 ```
+
+### Portables Windows-Paket
+
+Für den portablen x64-Build wird zusätzlich Python 3.9 oder neuer mit der Standardbibliothek benötigt. Schließe eine laufende Kopie von RustView im Projektordner, bevor du den Paketbau startest.
+
+```powershell
+python .\scripts\package_windows.py
+```
+
+Das Skript erzeugt **RustView.exe** und **RustView-Windows-x64.zip** im Projektordner. Die EXE enthält die C-Laufzeit. Das ZIP enthält außerdem diese Anleitung, die Flex-Beispiele und Lizenzhinweise. Beim Packen werden nur fest aufgeführte Dateien übernommen.
 
 ## Kommandozeile
 
