@@ -2,6 +2,7 @@ mod buffers;
 mod motion;
 pub(super) use motion::Motion;
 
+use super::companions::{Candidate, RigNode};
 use super::*;
 use ::gltf as g;
 use g::accessor::{DataType, Item, Iter};
@@ -379,14 +380,76 @@ fn read_mesh(
     Ok(())
 }
 
-pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<Model> {
-    let (doc, buffers) = buffers::read(path, data).context("Invalid or unsupported glTF file")?;
-    let creator = doc.as_json().asset.generator.clone().unwrap_or_default();
-    let format = format!(
-        "{} · glTF {}",
-        extension(path).to_uppercase(),
-        doc.as_json().asset.version
-    );
+fn rig(doc: &g::Document) -> Result<Vec<RigNode>> {
+    let mut nodes: Vec<_> = doc
+        .nodes()
+        .map(|n| {
+            RigNode::new(
+                n.name().unwrap_or(""),
+                None,
+                false,
+                Mat4::from_cols_array_2d(&n.transform().matrix()),
+            )
+        })
+        .collect();
+    for (i, n) in doc.as_json().nodes.iter().enumerate() {
+        for child in n.children.iter().flatten() {
+            let node = nodes
+                .get_mut(child.value())
+                .context("Invalid child node.")?;
+            ensure!(
+                node.parent.replace(i).is_none(),
+                "Node has more than one parent."
+            );
+        }
+    }
+    for skin in &doc.as_json().skins {
+        for joint in &skin.joints {
+            nodes
+                .get_mut(joint.value())
+                .context("Invalid joint node.")?
+                .bone = true;
+        }
+    }
+    Ok(nodes)
+}
+
+pub(super) fn probe(path: &Path) -> Result<Candidate> {
+    use std::io::{BufRead, BufReader, Read};
+    // Read the JSON chunk first, without pulling the binary payload or
+    // external buffers of unrelated models into memory.
+    let mut reader = BufReader::new(std::fs::File::open(path)?);
+    let root: g::json::Root = if reader.fill_buf()?.starts_with(b"glTF") {
+        let mut header = [0u8; 20];
+        reader.read_exact(&mut header)?;
+        ensure!(
+            header[4..8] == 2u32.to_le_bytes() && &header[16..20] == b"JSON",
+            "Invalid GLB header."
+        );
+        let len = u32::from_le_bytes(header[12..16].try_into().unwrap());
+        serde_json::from_reader(reader.take(u64::from(len)))?
+    } else {
+        serde_json::from_reader(reader)?
+    };
+    if !root.meshes.is_empty() {
+        let doc = g::Document::from_json_without_validation(root);
+        return Ok(Candidate::Mesh(rig(&doc)?));
+    }
+    if root.animations.is_empty() {
+        return Ok(Candidate::Other);
+    }
+    drop(root);
+    let (doc, buffers) = buffers::read(path, &std::fs::read(path)?)?;
+    validate(&doc, &buffers)?;
+    let (mut motion, clips) = Motion::read(&doc, &buffers, &mut Scene::default())?;
+    Ok(Candidate::bank(
+        std::mem::take(&mut motion.rig),
+        clips,
+        super::Motion::Gltf(motion),
+    ))
+}
+
+fn validate(doc: &g::Document, buffers: &[Vec<u8>]) -> Result<()> {
     for view in doc.views() {
         ensure!(
             view.offset().saturating_add(view.length()) <= buffers[view.buffer().index()].len(),
@@ -445,9 +508,25 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
             );
         }
     }
+    Ok(())
+}
+
+pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<Model> {
+    let (doc, buffers) = buffers::read(path, data).context("Invalid or unsupported glTF file")?;
+    let creator = doc.as_json().asset.generator.clone().unwrap_or_default();
+    let format = format!(
+        "{} · glTF {}",
+        extension(path).to_uppercase(),
+        doc.as_json().asset.version
+    );
+    validate(&doc, &buffers)?;
     progress("Reading animations", 0.14);
     let mut scene = Scene::default();
     let (motion, clips) = Motion::read(&doc, &buffers, &mut scene)?;
+    if doc.meshes().len() == 0 && doc.skins().len() == 0 && !clips.is_empty() {
+        // Mesh-free glTF animation exports can omit the skin declaration.
+        motion.mark_animated_nodes(&mut scene);
+    }
     scene.materials = doc.materials().map(read_material).collect();
     if scene
         .materials

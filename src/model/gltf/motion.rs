@@ -155,6 +155,7 @@ impl Channel {
 }
 
 pub(in crate::model) struct Motion {
+    pub(in crate::model) rig: Vec<RigNode>,
     rest: Vec<Transform>,
     order: Vec<usize>,
     joints: Vec<(usize, Mat4)>,
@@ -167,23 +168,16 @@ impl Motion {
         buffers: &[Vec<u8>],
         scene: &mut Scene,
     ) -> Result<(Self, Vec<Clip>)> {
+        let rig = super::rig(doc)?;
         let rest = doc.nodes().map(|n| Transform::new(&n)).collect();
         scene.nodes = doc
             .nodes()
             .map(|n| Node {
                 name: label(n.name().unwrap_or(""), "Node", n.index()),
-                parent: None,
-                bone: false,
+                parent: rig[n.index()].parent,
+                bone: rig[n.index()].bone,
             })
             .collect();
-        for n in doc.nodes() {
-            for c in n.children() {
-                ensure!(
-                    scene.nodes[c.index()].parent.replace(n.index()).is_none(),
-                    "Node has more than one parent."
-                );
-            }
-        }
         let mut order = scene
             .nodes
             .iter()
@@ -217,7 +211,6 @@ impl Motion {
                 );
             }
             for (k, node) in skin.joints().enumerate() {
-                scene.nodes[node.index()].bone = true;
                 joints.push((node.index(), bind.as_ref().map_or(Mat4::IDENTITY, |b| b[k])));
             }
             skins.push(start..joints.len());
@@ -242,6 +235,7 @@ impl Motion {
         }
         Ok((
             Self {
+                rig,
                 rest,
                 order,
                 joints,
@@ -252,6 +246,51 @@ impl Motion {
         ))
     }
 
+    pub(super) fn mark_animated_nodes(&self, scene: &mut Scene) {
+        for ch in self.channels.iter().flatten() {
+            let mut next = Some(ch.node);
+            while let Some(i) = next {
+                if scene.nodes[i].bone {
+                    break;
+                }
+                scene.nodes[i].bone = true;
+                next = scene.nodes[i].parent;
+            }
+        }
+    }
+
+    pub(in crate::model) fn affects(&self, take: usize, map: &[Option<usize>]) -> bool {
+        self.channels[take].iter().any(|channel| {
+            channel.property != Property::MorphTargetWeights && map[channel.node].is_some()
+        })
+    }
+
+    pub(in crate::model) fn linked_pose(
+        &self,
+        scene: &Scene,
+        source: &Self,
+        take: usize,
+        map: &[Option<usize>],
+        time: f64,
+    ) -> Pose {
+        let mut local = self.rest.clone();
+        for channel in &source.channels[take] {
+            if channel.property == Property::MorphTargetWeights {
+                continue;
+            }
+            if let Some(i) = map[channel.node] {
+                let target = &mut local[i];
+                // The static asset can store a matrix where the equivalent
+                // animated node in the other file uses separate TRS fields.
+                if target.matrix.is_some() {
+                    *target = source.rest[channel.node].clone();
+                }
+                channel.apply(time as f32, target);
+            }
+        }
+        self.pose(scene, &local)
+    }
+
     pub(in crate::model) fn sample(&self, scene: &Scene, clip: Option<usize>, time: f64) -> Pose {
         let mut local = self.rest.clone();
         if let Some(i) = clip {
@@ -259,6 +298,10 @@ impl Motion {
                 channel.apply(time as f32, &mut local[channel.node]);
             }
         }
+        self.pose(scene, &local)
+    }
+
+    fn pose(&self, scene: &Scene, local: &[Transform]) -> Pose {
         let mut world = vec![Mat4::IDENTITY; local.len()];
         for &i in &self.order {
             let parent = scene.nodes[i].parent.map_or(Mat4::IDENTITY, |p| world[p]);

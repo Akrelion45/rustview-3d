@@ -7,7 +7,7 @@ A lightweight desktop viewer built in Rust. Open a model, inspect its meshes and
 | Format | What you can inspect |
 | --- | --- |
 | FBX | Binary and ASCII scenes, materials, skeletons, embedded and separate animation stacks |
-| GLB and glTF 2.0 | Scenes, PBR materials, skins, morph targets, animations and points |
+| GLB and glTF 2.0 | Scenes, PBR materials, skins, morph targets, embedded and separate animations, points |
 | Wavefront OBJ | Static meshes, MTL material libraries and texture maps |
 | STL | Binary and ASCII triangle meshes |
 | PLY | ASCII and binary meshes or point clouds with vertex colors |
@@ -24,7 +24,9 @@ The first animation plays automatically. Select another clip on the right, drag 
 
 Open [Display.fbx](tests/fixtures/linked/Display.fbx) with [Motion bank.fbx](tests/fixtures/linked/Motion%20bank.fbx) beside it. The first file contains the skinned mesh and the second contains Bend and Orbit. Both clips play on the mesh. No filename prefix is required.
 
-RustView checks the model folder and one level of common animation folders (`Anim`, `Anims`, `Animation`, `Animations`, `Motion`, `Motions`, `Actions`, `Clips`, `Takes`). Only files without their own meshes can supply clips. FBX models use FBX animations. All named bones, their parent chains and local rest transforms must match. Bone order and namespaces may differ. RustView uses filenames and take names to break ties between identical rigs and skips ambiguous matches. Single-bone rigs also need a shared name hint. This feature does not retarget different skeletons.
+RustView checks the model folder and one level of common animation folders (`Anim`, `Anims`, `Animation`, `Animations`, `Motion`, `Motions`, `Actions`, `Clips`, `Takes`). Only files without their own meshes can supply clips. FBX models use FBX animations. GLB and glTF models can use either GLB or glTF animations, including exports with just the node hierarchy and transform channels.
+
+All named bones, their parent chains and local rest transforms must match. Bone order and namespaces may differ. RustView uses filenames and take names to break ties between identical rigs and skips ambiguous matches. Single-bone rigs also need a shared name hint. This feature does not retarget different skeletons.
 
 Embedded clips keep their order. When only linked clips are available, an Idle take plays first if present. The link icon above the clip list shows the source file. Search by animation name or filename and hover over any clip to see the original take name. Press **F5** after adding or replacing a file. JSON scans distinguish embedded and linked clips and include the source filename and original take name.
 
@@ -99,7 +101,7 @@ cargo clippy --locked --release --all-features --all-targets -- -D warnings
 cargo test --locked --release
 ```
 
-The [animated Flex fixtures](tests/fixtures) have six bones and two clips. The tests compare the bounding boxes of ten poses in each of six files with measurements from Blender. The Draco and Meshopt versions use measurements from the corresponding reimported file to account for lossy compression. All 60 comparisons use a tolerance of 0.01 mm. The [static exports](tests/fixtures/static) use frame 15 of Bend as a common reference.
+The [animated Flex fixtures](tests/fixtures) have six bones and two clips. The tests compare ten poses in each of seven variants, including separate FBX files, with measurements from Blender. The Draco and Meshopt versions use measurements from the corresponding reimported file to account for lossy compression. All 70 bounding box comparisons use a tolerance of 0.01 mm. Tests for split glTF files compare the joint matrices of every frame with the embedded version. The [static exports](tests/fixtures/static) use frame 15 of Bend as a common reference.
 
 An optional test drives the application's own window and writes screenshots to `target/`. Run it at the default window size on a display with at least 1360 × 860 logical pixels of usable space.
 

@@ -3,10 +3,11 @@
 use super::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+#[derive(Clone)]
 pub(super) struct RigNode {
     name: String,
-    parent: Option<usize>,
-    bone: bool,
+    pub(super) parent: Option<usize>,
+    pub(super) bone: bool,
     local: Mat4,
 }
 
@@ -129,6 +130,9 @@ impl Link {
             (Motion::Fbx(model), Motion::Fbx(source)) => {
                 model.linked_pose(&target.scene, source, self.take, &b.map, time)
             }
+            (Motion::Gltf(model), Motion::Gltf(source)) => {
+                Ok(model.linked_pose(&target.scene, source, self.take, &b.map, time))
+            }
             _ => bail!("Incompatible animation source."),
         }
     }
@@ -199,6 +203,20 @@ fn is_idle(name: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("idle"))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Fbx,
+    Gltf,
+}
+
+fn format(path: &Path) -> Option<Format> {
+    match extension(path).as_str() {
+        "fbx" => Some(Format::Fbx),
+        "glb" | "gltf" => Some(Format::Gltf),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Catalog {
     files: BTreeMap<PathBuf, Candidate>,
@@ -211,7 +229,7 @@ impl Catalog {
         // file explicitly still gives access to the standalone skeleton.
         let mut fallback = None;
         for path in &files {
-            if extension(path) != "fbx" {
+            if format(path).is_none() {
                 return Ok(path.clone());
             }
             self.inspect(path.clone());
@@ -229,10 +247,14 @@ impl Catalog {
     fn inspect(&mut self, path: PathBuf) {
         self.files.entry(path.clone()).or_insert_with(|| {
             // A broken sibling must not prevent a valid model from opening.
-            std::panic::catch_unwind(|| fbx::probe(&path))
-                .ok()
-                .and_then(Result::ok)
-                .unwrap_or(Candidate::Other)
+            std::panic::catch_unwind(|| match format(&path) {
+                Some(Format::Fbx) => fbx::probe(&path),
+                Some(Format::Gltf) => gltf::probe(&path),
+                None => Ok(Candidate::Other),
+            })
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(Candidate::Other)
         });
     }
 
@@ -244,14 +266,16 @@ impl Catalog {
             return;
         };
         let Some(dir) = path.parent() else { return };
+        let family = format(&path);
         let rig = match &model.motion {
             Motion::Fbx(m) => m.rig(),
+            Motion::Gltf(m) => m.rig.clone(),
             _ => return,
         };
         progress("Looking for animations", 0.94);
         for folder in scan_folders(dir) {
             for other in list_models(&folder).unwrap_or_default() {
-                if other != path && extension(&other) == "fbx" {
+                if other != path && format(&other) == family {
                     self.inspect(other);
                 }
             }
@@ -262,6 +286,9 @@ impl Catalog {
             let Candidate::Bank(bank) = candidate else {
                 continue;
             };
+            if format(file) != family {
+                continue;
+            }
             let Some(map) = bind(&rig, &bank.rig) else {
                 continue;
             };
@@ -274,8 +301,10 @@ impl Catalog {
                     let Candidate::Mesh(other_rig) = candidate else {
                         return None;
                     };
-                    (other != &path && bind(other_rig, &bank.rig).is_some())
-                        .then(|| words(stem(other)))
+                    (other != &path
+                        && format(other) == family
+                        && bind(other_rig, &bank.rig).is_some())
+                    .then(|| words(stem(other)))
                 })
                 .collect();
             let binding = Arc::new(Binding {
@@ -293,6 +322,7 @@ impl Catalog {
                 }
                 let touches_rig = match &bank.motion {
                     Motion::Fbx(m) => m.affects(take, &binding.map),
+                    Motion::Gltf(m) => m.affects(take, &binding.map),
                     _ => false,
                 };
                 if !touches_rig {

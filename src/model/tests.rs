@@ -372,6 +372,75 @@ fn gltf_with_external_buffer_and_escaped_path_matches_blender() -> Result<()> {
 }
 
 #[test]
+fn gltf_and_glb_share_separate_animations_with_or_without_declared_skin() -> Result<()> {
+    use ::gltf::binary::Glb;
+    let bytes = std::fs::read("tests/fixtures/Flex.glb")?;
+    let glb = Glb::from_slice(&bytes)?;
+    let root: Value = serde_json::from_slice(&glb.json)?;
+    let embedded = Model::open(Path::new("tests/fixtures/Flex.glb"), &|_, _| {})?;
+    for (mesh_ext, clip_ext, skin) in [("glb", "gltf", false), ("gltf", "glb", true)] {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let save = |path: &Path, mut doc: Value| -> Result<()> {
+            if extension(path) == "glb" {
+                let mut file = glb.clone();
+                file.json = serde_json::to_vec(&doc)?.into();
+                std::fs::write(path, file.to_vec()?)?;
+            } else {
+                doc["buffers"][0]["uri"] = json!("shared%20bytes.bin");
+                std::fs::write(dir.join("shared bytes.bin"), glb.bin.as_ref().unwrap())?;
+                std::fs::write(path, serde_json::to_vec(&doc)?)?;
+            }
+            Ok(())
+        };
+        let mesh = dir.join(format!("Figure.{mesh_ext}"));
+        let clips = dir.join(format!("01.{clip_ext}"));
+        let mut model = root.clone();
+        let mut bank = root.clone();
+        model["animations"].as_array_mut().unwrap().remove(1);
+        bank["animations"].as_array_mut().unwrap().remove(0);
+        bank.as_object_mut().unwrap().remove("meshes");
+        bank["nodes"][6] = json!({"name":"Unused"});
+        if !skin {
+            bank.as_object_mut().unwrap().remove("skins");
+        }
+        bank["nodes"][4]["name"] = json!("other:Link_1");
+        save(&mesh, model)?;
+        save(&clips, bank.clone())?;
+        let linked = Model::open(dir, &|_, _| {})?;
+        assert_eq!(linked.path, mesh);
+        assert_eq!(linked.clips.len(), 2);
+        assert!(linked.clips[0].source_file().is_none());
+        assert_eq!(
+            linked.clips[1].source_file(),
+            Some(filename(&clips).as_str())
+        );
+        assert_eq!(linked.clips[1].name, "Orbit");
+        for i in 0..2 {
+            for frame in 0..=60 {
+                let seconds = frame as f64 / 30.;
+                let sample = linked.sample(Some(i), seconds)?;
+                let expected = embedded.sample(Some(i), seconds)?;
+                assert_eq!(
+                    sample.joints, expected.joints,
+                    "Mismatch at clip {i}, frame {frame}"
+                );
+            }
+        }
+        let alone = Model::open(&clips, &|_, _| {})?;
+        assert!(alone.scene.meshes.is_empty() && alone.scene.bones() >= 6);
+        let (report, failed) = scan_dir(dir)?;
+        assert_eq!(failed, 0);
+        assert_eq!(report["models"][1]["counts"]["linked_animations"], 1);
+        bank["nodes"][4]["translation"] = json!([0., 2., 0.]);
+        save(&clips, bank)?;
+        let changed = Model::open(&mesh, &|_, _| {})?;
+        assert_eq!(changed.clips.len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn animated_fbx_matches_blender_at_ten_frames() -> Result<()> {
     check_flex("tests/fixtures/Flex.fbx", FLEX_BOUNDS)
 }
