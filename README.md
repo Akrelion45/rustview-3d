@@ -122,6 +122,8 @@ The glTF importer supports Draco, Meshopt (EXT and KHR), quantized attributes, m
 
 Studio lighting and nonstandard FBX material properties can differ from the authoring application. RustView treats transparency in FBX base color textures as a cutout mask.
 
+For FBX meshes with UVs and no texture links on a material, RustView looks for PNGs beside the model or in its local texture folders, including `Textures/`. A slot named `M_OakCoat_Trim` or `MI_OakCoat_Trim` uses `T_OakCoat_Trim_BC.png`. In an `Oak/` folder it can also use the shared `T_Oak_Trim_BC.png` if the exact match is absent. Matching `_N.png` (normal) and `_ORM.png` (red occlusion, green roughness, blue metalness) are optional and must sit beside the matching base color. Explicit FBX links always take priority.
+
 For OBJ and PLY, RustView assumes meters and a Y-up coordinate system. For STL it assumes millimeters and Z-up, then converts to meters and Y-up for display and reporting. Check your export settings if a model appears rotated or its dimensions seem wrong.
 
 Keep Wavefront MTL files next to the model or in the folders specified by `mtllib`. The loader searches for texture files relative to the material library and the OBJ.

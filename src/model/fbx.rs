@@ -1,7 +1,7 @@
 use super::companions::{Candidate, RigNode};
 use super::*;
 use glam::Vec2;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use ufbx as fb;
 
 pub(super) struct Motion {
@@ -276,7 +276,58 @@ fn color(m: &fb::MaterialMap, default: Vec3) -> Vec3 {
     }
 }
 
-fn read_material(m: &fb::Material, images: &[ImageInfo]) -> Material {
+struct LocalSet {
+    base: usize,
+    normal: Option<usize>,
+    orm: Option<usize>,
+}
+
+// Some game exports contain only material slots. Prefer an exact name, then
+// allow pieces in a collection folder to share its atlas (OakCoat_Trim -> Oak_Trim).
+fn local_set(
+    model: &Path,
+    material: &str,
+    mut add: impl FnMut(PathBuf) -> usize,
+) -> Option<LocalSet> {
+    let name = material
+        .strip_prefix("M_")
+        .or_else(|| material.strip_prefix("MI_"))?;
+    if name.is_empty() || name.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let base_color = |key: &str| images::local_file(model, &format!("T_{key}_BC.png")).ok();
+    let base = base_color(name).or_else(|| {
+        let absolute = std::path::absolute(model).ok()?;
+        let folder = absolute.parent()?.file_name()?.to_str()?;
+        let (piece, slot) = name.rsplit_once('_')?;
+        let collection = piece.get(..folder.len())?;
+        if slot.is_empty() || !collection.eq_ignore_ascii_case(folder) {
+            return None;
+        }
+        let suffix = piece[folder.len()..].chars().next()?;
+        if suffix != '_' && !suffix.is_uppercase() {
+            return None;
+        }
+        base_color(&format!("{collection}_{slot}"))
+    })?;
+    // Keep companions in the same directory and set as the chosen base color.
+    let stem = base.file_stem()?.to_str()?.strip_suffix("_BC")?;
+    let normal = base.with_file_name(format!("{stem}_N.png"));
+    let orm = base.with_file_name(format!("{stem}_ORM.png"));
+    Some(LocalSet {
+        base: add(base),
+        normal: normal.is_file().then(|| add(normal)),
+        orm: orm.is_file().then(|| add(orm)),
+    })
+}
+
+fn set_orm(maps: &mut [Option<Map>], slot: Map) {
+    for (id, channel) in [(AO, 0), (ROUGH, 1), (METAL, 2)] {
+        maps[id] = Some(Map { channel, ..slot });
+    }
+}
+
+fn read_material(m: &fb::Material, images: &[ImageInfo], local: Option<LocalSet>) -> Material {
     let p = &m.pbr;
     let mut maps = [None; CHANNELS.len()];
     maps[COLOR] = map(&p.base_color).or_else(|| map(&m.fbx.diffuse_color));
@@ -288,7 +339,7 @@ fn read_material(m: &fb::Material, images: &[ImageInfo]) -> Material {
     maps[OPACITY] = map(&p.opacity);
     // FBX exporters also attach packed maps through custom properties.
     for entry in &m.textures {
-        let Some(mut slot) = texture(&entry.texture) else {
+        let Some(slot) = texture(&entry.texture) else {
             continue;
         };
         let prop = entry
@@ -297,10 +348,7 @@ fn read_material(m: &fb::Material, images: &[ImageInfo]) -> Material {
             .replace(['_', ' ', '.'], "");
         let name = entry.texture.element.name.to_lowercase();
         if prop.contains("occlusionroughnessmetallic") || prop == "orm" || name.ends_with("_orm") {
-            for (id, component) in [(AO, 0), (ROUGH, 1), (METAL, 2)] {
-                slot.channel = component;
-                maps[id] = Some(slot);
-            }
+            set_orm(&mut maps, slot);
         } else if prop.contains("metallicroughness") {
             maps[ROUGH] = Some(Map { channel: 1, ..slot });
             maps[METAL] = Some(Map { channel: 2, ..slot });
@@ -316,13 +364,24 @@ fn read_material(m: &fb::Material, images: &[ImageInfo]) -> Material {
             maps[OPACITY] = Some(slot);
         }
     }
+    let mut base = color(&p.base_color, Vec3::ONE) * factor(&p.base_factor, 1.);
+    if let Some(set) = local {
+        // The unbound FBX preview color is usually gray.
+        if images[set.base].width > 0 {
+            base = Vec3::ONE;
+        }
+        maps[COLOR] = Some(Map::new(set.base));
+        maps[NORMAL] = set.normal.map(Map::new);
+        if let Some(orm) = set.orm {
+            set_orm(&mut maps, Map::new(orm));
+        }
+    }
     let base_tex = maps[COLOR].and_then(|b| images.get(b.image));
     let cutout = base_tex.is_some_and(|im| im.transparent);
     if cutout && maps[OPACITY].is_some_and(|a| Some(a.image) == maps[COLOR].map(|b| b.image)) {
         maps[OPACITY] = None;
     }
     let opacity = factor(&p.opacity, 1.).clamp(0., 1.);
-    let base = color(&p.base_color, Vec3::ONE) * factor(&p.base_factor, 1.);
     Material {
         name: label(&m.element.name, "Material", m.element.typed_id as usize),
         base: base.extend(opacity),
@@ -683,7 +742,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
             native_deform |= read_mesh(&src, n, m, &mut scene)?;
         }
     }
-    let inputs = src
+    let mut inputs: Vec<_> = src
         .texture_files
         .iter()
         .map(|f| {
@@ -701,11 +760,41 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
             images::Input { name, source }
         })
         .collect();
+    let uv_materials: HashSet<_> = scene
+        .sections
+        .iter()
+        .filter(|s| !is_obj && scene.meshes[s.mesh].uv_sets > 0)
+        .map(|s| s.material)
+        .collect();
+    let mut files = HashMap::new();
+    let mut add = |file: PathBuf| {
+        *files.entry(file.clone()).or_insert_with(|| {
+            let index = inputs.len();
+            inputs.push(images::Input {
+                name: filename(&file),
+                source: images::Source::Local(file),
+            });
+            index
+        })
+    };
+    let local: Vec<_> = src
+        .materials
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            if m.textures.is_empty() && uv_materials.contains(&i) {
+                local_set(path, &m.element.name, &mut add)
+            } else {
+                None
+            }
+        })
+        .collect();
     let pixels = images::load(path, inputs, &mut scene, progress);
     scene.materials = src
         .materials
         .iter()
-        .map(|m| read_material(m, &scene.images))
+        .zip(local)
+        .map(|(m, set)| read_material(m, &scene.images, set))
         .collect();
     if scene
         .sections

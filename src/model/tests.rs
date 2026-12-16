@@ -194,6 +194,110 @@ Connections:  {
     Ok(())
 }
 
+const FBX_SLOTS: &str = r#"; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+    FBXHeaderVersion: 1003
+    FBXVersion: 7400
+}
+Objects:  {
+    Geometry: 1, "Geometry::Quad", "Mesh" {
+        Vertices: *12 { a: 0,0,0,100,0,0,100,100,0,0,100,0 }
+        PolygonVertexIndex: *6 { a: 0,1,-3,0,2,-4 }
+        LayerElementUV: 0 {
+            MappingInformationType: "ByPolygonVertex"
+            ReferenceInformationType: "Direct"
+            UV: *12 { a: 0,0,1,0,1,1,0,0,1,1,0,1 }
+        }
+        LayerElementMaterial: 0 {
+            MappingInformationType: "ByPolygon"
+            ReferenceInformationType: "IndexToDirect"
+            Materials: *2 { a: 0,1 }
+        }
+    }
+    Model: 2, "Model::Coat", "Mesh" { Version: 232 }
+    Material: 3, "Material::M_OakCoat_Trim", "" { Version: 102 }
+    Material: 4, "Material::MI_OakBelt_Trim", "" { Version: 102 }
+}
+Connections:  {
+    C: "OO",1,2
+    C: "OO",2,0
+    C: "OO",3,2
+    C: "OO",4,2
+}
+"#;
+
+#[test]
+fn fbx_slots_share_local_textures_and_prefer_an_exact_set() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let folder = temp.path().join("Oak");
+    let textures = folder.join("Textures");
+    std::fs::create_dir_all(&textures)?;
+    let path = folder.join("SK_OakCoat.fbx");
+    let load = || fbx::read(&path, FBX_SLOTS.as_bytes(), &|_, _| {});
+    let png = image::RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 0]));
+    for role in ["BC", "N", "ORM"] {
+        png.save(textures.join(format!("T_Oak_Trim_{role}.png")))?;
+    }
+    let m = load()?;
+    assert_eq!(m.scene.loaded_images(), 3);
+    assert_eq!(m.scene.materials.len(), 2);
+    for mat in &m.scene.materials {
+        assert!(matches!(mat.alpha, Alpha::Mask(_)));
+        assert_eq!(mat.base, Vec4::ONE);
+        assert_eq!((mat.roughness, mat.metallic), (1., 1.));
+        assert_eq!(mat.maps[COLOR].unwrap().image, 0);
+        assert_eq!(mat.maps[NORMAL].unwrap().image, 1);
+        for (id, channel) in [(AO, 0), (ROUGH, 1), (METAL, 2)] {
+            let map = mat.maps[id].unwrap();
+            assert_eq!((map.image, map.channel), (2, channel));
+        }
+    }
+    png.save(textures.join("T_OakCoat_Trim_BC.png"))?;
+    let m = load()?;
+    let coat = &m.scene.materials[0];
+    assert_eq!(
+        m.scene.images[coat.maps[COLOR].unwrap().image].name,
+        "T_OakCoat_Trim_BC.png"
+    );
+    assert!(coat.maps[NORMAL].is_none() && coat.maps[METAL].is_none());
+    assert_eq!(m.scene.loaded_images(), 4);
+    Ok(())
+}
+
+#[test]
+fn fbx_does_not_guess_from_unrelated_sets_or_replace_explicit_links() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let folder = temp.path().join("Oak");
+    std::fs::create_dir(&folder)?;
+    let path = folder.join("SK_OakCoat.fbx");
+    let load = |data: &str| fbx::read(&path, data.as_bytes(), &|_, _| {});
+    let png = image::RgbaImage::new(1, 1);
+    png.save(folder.join("T_Pine_Trim_BC.png"))?;
+    png.save(folder.join("T_Oak_Trim_N.png"))?;
+    assert!(load(FBX_SLOTS)?.scene.images.is_empty());
+    png.save(folder.join("T_OakCoat_Trim_BC.png"))?;
+    let linked = FBX_SLOTS
+        .replace(
+            "Objects:  {",
+            r#"Objects:  {
+    Texture: 5, "Texture::Authored", "" {
+        FileName: "authored.png"
+        RelativeFilename: "authored.png"
+    }"#,
+        )
+        .replace(
+            "Connections:  {",
+            r#"Connections:  {
+    C: "OP",5,3,"DiffuseColor""#,
+        );
+    let m = load(&linked)?;
+    assert_eq!(m.scene.images.len(), 1);
+    assert_eq!(m.scene.images[0].name, "authored.png");
+    assert_eq!(m.scene.loaded_images(), 0);
+    assert_eq!(m.scene.warnings.len(), 1);
+    Ok(())
+}
+
 fn triangle() -> Value {
     // Three padded i8 positions, a sparse morph of vertex 2, and two
     // keyframes. Accessor 2 doubles as the linearly increasing weights.

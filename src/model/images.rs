@@ -10,6 +10,7 @@ pub enum Source<'a> {
     Bytes(&'a [u8]),
     Uri(&'a str),
     File(&'a str, &'a [PathBuf]),
+    Local(PathBuf),
 }
 
 pub struct Input<'a> {
@@ -77,6 +78,7 @@ fn read(model: &Path, input: &Input<'_>) -> Result<RgbaImage> {
     match input.source {
         Source::Bytes(data) => decode(&input.name, data),
         Source::Uri(uri) => decode(&input.name, &read_uri(model, uri)?),
+        Source::Local(ref path) => decode(&input.name, &std::fs::read(path)?),
         Source::File(path, libraries) => {
             // Wavefront texture paths are typically relative to the .mtl.
             for library in libraries {
