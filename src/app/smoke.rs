@@ -6,6 +6,7 @@ use egui::{Event, Key, Modifiers, PointerButton, RawInput};
 #[derive(Default)]
 pub(super) struct Smoke {
     pub stage: u32,
+    export_dir: Option<tempfile::TempDir>,
     start: Option<Instant>,
     playback_start: Option<Instant>,
     frames: u32,
@@ -26,11 +27,14 @@ fn key(raw: &mut RawInput, key: Key) {
     }
 }
 fn pointer(raw: &mut RawInput, x: f32, y: f32, pressed: bool) {
+    mouse(raw, x, y, PointerButton::Primary, pressed);
+}
+fn mouse(raw: &mut RawInput, x: f32, y: f32, button: PointerButton, pressed: bool) {
     let pos = pos2(x, y);
     raw.events.push(Event::PointerMoved(pos));
     raw.events.push(Event::PointerButton {
         pos,
-        button: PointerButton::Primary,
+        button,
         pressed,
         modifiers: Modifiers::NONE,
     });
@@ -45,6 +49,14 @@ fn capture(app: &mut App, label: &str) {
 }
 
 impl Smoke {
+    pub fn destination(&self, request: export::Request) -> Option<PathBuf> {
+        let dir = self.export_dir.as_ref()?.path();
+        Some(match request {
+            export::Request::One(_) => dir.join("selected.png"),
+            export::Request::All => dir.to_owned(),
+        })
+    }
+
     pub fn frame(
         &mut self,
         app: &mut App,
@@ -67,7 +79,11 @@ impl Smoke {
         if self.stage != 58 {
             ensure!(app.error.is_none(), "{:?}", app.error);
         }
-        if app.loading.is_some() || app.ready_frames < 4 || app.capture.is_some() {
+        if app.loading.is_some()
+            || app.ready_frames < 4
+            || app.capture.is_some()
+            || app.exporting.is_some()
+        {
             return Ok(false);
         }
         let r = app.viewport;
@@ -348,7 +364,88 @@ impl Smoke {
                         && doc.model.clips.iter().any(|c| c.source_file().is_some()),
                     "Rediscover linked animations on reload"
                 );
-                eprintln!("UI test passed · {} steps", self.stage + 1);
+                if let Some(path) = std::env::var_os("RUSTVIEW_SMOKE_TEXTURES") {
+                    self.export_dir = Some(tempfile::tempdir()?);
+                    app.open(path.into());
+                } else {
+                    eprintln!("UI test passed · {} steps", self.stage + 1);
+                    return Ok(true);
+                }
+            }
+            71 => pointer(raw, side + 238., 84., true),
+            72 => pointer(raw, side + 238., 84., false),
+            73 => pointer(raw, side + 85., 185., true),
+            74 => pointer(raw, side + 85., 185., false),
+            // egui hit testing uses the previous frame's rows after expanding.
+            76 | 77 => mouse(
+                raw,
+                side + 36.,
+                300.,
+                PointerButton::Secondary,
+                self.stage == 76,
+            ),
+            78 | 85 => self.playback_start = Some(Instant::now()),
+            79 | 87 => {
+                ensure!(egui::Popup::is_any_open(ctx), "Texture menu did not open");
+                if self.playback_start.unwrap().elapsed() < Duration::from_millis(220) {
+                    return Ok(false);
+                }
+                capture(
+                    app,
+                    if self.stage == 79 {
+                        "texture-menu"
+                    } else {
+                        "swatch-menu"
+                    },
+                );
+            }
+            80 | 81 => pointer(raw, side + 110., 354., self.stage == 80),
+            82 => {
+                let slot = doc.model.scene.materials[0].maps[model::NORMAL]
+                    .context("Expected normal map")?;
+                let original = doc.model.scene.images[slot.image]
+                    .original
+                    .as_ref()
+                    .unwrap();
+                let file = self
+                    .export_dir
+                    .as_ref()
+                    .unwrap()
+                    .path()
+                    .join("selected.png");
+                ensure!(
+                    std::fs::read(file)? == original.bytes(),
+                    "Single export mismatch"
+                );
+            }
+            83 | 84 => mouse(
+                raw,
+                side + 36.,
+                185.,
+                PointerButton::Secondary,
+                self.stage == 83,
+            ),
+            88 | 89 => pointer(raw, side + 110., 271., self.stage == 88),
+            90 => {
+                let dir = self.export_dir.as_ref().unwrap().path();
+                let count = doc.model.scene.loaded_images();
+                ensure!(
+                    std::fs::read_dir(dir)?.count() == count + 1,
+                    "Export all count"
+                );
+                for (i, info) in doc.model.scene.images.iter().enumerate() {
+                    if let Some(original) = &info.original {
+                        let name = export::export_name(&info.name, i, original.format);
+                        ensure!(
+                            std::fs::read(dir.join(&name))? == original.bytes(),
+                            "Mismatch: {name}"
+                        );
+                    }
+                }
+                eprintln!(
+                    "UI test passed · {} steps · {count} original textures verified",
+                    self.stage + 1
+                );
                 return Ok(true);
             }
             _ => {}

@@ -101,6 +101,7 @@ impl Default for Material {
 
 pub struct ImageInfo {
     pub name: String,
+    pub original: Option<images::Original>,
     pub width: u32,
     pub height: u32,
     pub embedded: bool,

@@ -473,6 +473,11 @@ impl App {
                 2,
                 TEAL,
             );
+        } else if self.exporting.is_some() {
+            let rr = center_rect(pos2(x, r.bottom() - 72.), 202., 38.);
+            box_fill(ui, rr, 7, PANEL);
+            center(ui, rr.center(), "Exporting textures…", font(13.5), TEXT);
+            ctx.request_repaint_after(Duration::from_millis(50));
         } else if let Some((start, s)) = &self.toast {
             if start.elapsed() < Duration::from_secs(3) {
                 let rr = center_rect(pos2(x, r.bottom() - 72.), (r.width() - 30.).min(366.), 38.);
@@ -523,6 +528,7 @@ impl App {
                                 ("Page Up / Page Down", "Switch file in folder"),
                                 ("Left mouse button", "Orbit model"),
                                 ("Right / middle button", "Pan"),
+                                ("Right-click texture", "Export one or all textures"),
                                 ("Scroll wheel", "Zoom to pointer"),
                                 ("Double-click", "Set orbit center"),
                                 ("F / R", "Fit model / reset view"),

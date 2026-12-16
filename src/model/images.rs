@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub enum Source<'a> {
     Bytes(&'a [u8]),
+    Fbx(&'a ufbx::SceneRoot, usize),
     Uri(&'a str),
     File(&'a str, &'a [PathBuf]),
     Local(PathBuf),
@@ -65,30 +66,53 @@ pub fn read_uri(model: &Path, uri: &str) -> Result<Vec<u8>> {
     )
 }
 
-fn decode(name: &str, data: &[u8]) -> Result<RgbaImage> {
-    let format = image::guess_format(data)
-        .ok()
-        .or_else(|| ImageFormat::from_path(name).ok())
-        .context("Unknown image format")?;
-    let reader = ImageReader::with_format(Cursor::new(data), format);
-    Ok(reader.decode()?.into_rgba8())
+// The renderer releases the full RGBA buffers after upload. Keep the encoded
+// source for lossless export and share ufbx's existing reference-counted data.
+enum Encoded {
+    Bytes(Vec<u8>),
+    Fbx(ufbx::SceneRoot, usize),
 }
 
-fn read(model: &Path, input: &Input<'_>) -> Result<RgbaImage> {
-    match input.source {
-        Source::Bytes(data) => decode(&input.name, data),
-        Source::Uri(uri) => decode(&input.name, &read_uri(model, uri)?),
-        Source::Local(ref path) => decode(&input.name, &std::fs::read(path)?),
-        Source::File(path, libraries) => {
-            // Wavefront texture paths are typically relative to the .mtl.
-            for library in libraries {
-                if let Ok(bytes) = relative_file(library, path) {
-                    return decode(path, &bytes);
-                }
-            }
-            decode(path, &relative_file(model, path)?)
+impl Encoded {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Bytes(data) => data,
+            Self::Fbx(scene, i) => &scene.texture_files[*i].content,
         }
     }
+}
+
+pub struct Original {
+    pub format: ImageFormat,
+    data: Encoded,
+}
+
+impl Original {
+    pub fn bytes(&self) -> &[u8] {
+        self.data.bytes()
+    }
+}
+
+fn read(model: &Path, input: Input<'_>) -> Result<(RgbaImage, Original)> {
+    let data = match input.source {
+        Source::Bytes(data) => Encoded::Bytes(data.to_vec()),
+        Source::Fbx(scene, index) => Encoded::Fbx(scene.clone(), index),
+        Source::Uri(uri) => Encoded::Bytes(read_uri(model, uri)?),
+        Source::Local(path) => Encoded::Bytes(std::fs::read(path)?),
+        // Wavefront texture paths are typically relative to the .mtl.
+        Source::File(path, libraries) => Encoded::Bytes(
+            libraries
+                .iter()
+                .find_map(|lib| relative_file(lib, path).ok())
+                .map_or_else(|| relative_file(model, path), Ok)?,
+        ),
+    };
+    let format = image::guess_format(data.bytes())
+        .ok()
+        .or_else(|| ImageFormat::from_path(&input.name).ok())
+        .context("Unknown image format")?;
+    let reader = ImageReader::with_format(Cursor::new(data.bytes()), format);
+    Ok((reader.decode()?.into_rgba8(), Original { format, data }))
 }
 
 pub fn load(
@@ -102,21 +126,23 @@ pub fn load(
     let results = inputs
         .into_par_iter()
         .map(|input| {
-            let embedded = matches!(input.source, Source::Bytes(_))
+            let embedded = matches!(input.source, Source::Bytes(_) | Source::Fbx(..))
                 || matches!(input.source,Source::Uri(uri) if uri.starts_with("data:"));
             let mut info = ImageInfo {
                 name: input.name.clone(),
+                original: None,
                 width: 0,
                 height: 0,
                 embedded,
                 transparent: false,
                 preview: RgbaImage::default(),
             };
-            let result = read(model, &input).and_then(|pixels| {
+            let result = read(model, input).and_then(|(pixels, original)| {
                 if pixels.is_empty() {
                     return Err(anyhow!("Empty texture"));
                 }
                 info.width = pixels.width();
+                info.original = Some(original);
                 info.height = pixels.height();
                 info.transparent = pixels.as_raw().chunks_exact(4).any(|p| p[3] != 255);
                 let scale = 96. / info.width.max(info.height) as f32;

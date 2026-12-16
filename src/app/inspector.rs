@@ -1,3 +1,4 @@
+use super::export::Request;
 use super::*;
 use crate::model::{CHANNELS, COLOR, Material, Scene};
 use egui::{Frame, ScrollArea, Sense, SidePanel, Ui};
@@ -19,6 +20,7 @@ pub(super) struct Inspector {
     pub scroll: bool,
     previews: HashMap<usize, egui::TextureHandle>,
     pub(super) detail: Option<usize>,
+    pub(super) export: Option<Request>,
     pub bone: Option<usize>,
 }
 
@@ -636,6 +638,34 @@ impl Inspector {
         );
     }
 
+    fn texture_menu(&mut self, response: &egui::Response, scene: &Scene, index: usize) {
+        let info = &scene.images[index];
+        let Some(original) = &info.original else {
+            return;
+        };
+        egui::Popup::context_menu(response).width(212.).show(|ui| {
+            ui.set_width(200.);
+            ui.spacing_mut().item_spacing.y = 2.;
+            let (r, _) = ui.allocate_exact_size(vec2(200., 25.), Sense::hover());
+            limited(ui, r.shrink2(vec2(10., 0.)), &info.name, strong(13.), SOFT);
+            ui.separator();
+            let ext = original.format.extensions_str()[0].to_uppercase();
+            if menu_row(
+                ui,
+                "one",
+                icon::DOWNLOAD_SIMPLE,
+                &format!("Export {ext}…"),
+                false,
+            ) {
+                self.export = Some(Request::One(index));
+            }
+            let all = format!("Export all ({})…", scene.loaded_images());
+            if menu_row(ui, "all", icon::IMAGES, &all, false) {
+                self.export = Some(Request::All);
+            }
+        });
+    }
+
     fn detail(&mut self, ui: &mut Ui, s: &Scene, m: &Material) {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.), Sense::hover());
         let label = if m.maps[2].is_some() {
@@ -663,6 +693,10 @@ impl Inspector {
             used.push(map.image);
             let info = &s.images[map.image];
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 47.), Sense::hover());
+            let response = ui.interact(r, ui.id().with(("map", map.image)), Sense::click());
+            if info.original.is_some() && (response.hovered() || response.context_menu_opened()) {
+                box_fill(ui, r.shrink2(vec2(0., 1.)), 5, RAISED);
+            }
             let cy = r.center().y;
             let xx = r.left() + 55.;
             self.preview(
@@ -704,17 +738,22 @@ impl Inspector {
                 font(12.),
                 DIM,
             );
-            ui.interact(r, ui.id().with(("map", map.image)), Sense::hover())
-                .on_hover_text(format!(
-                    "{}\n{}\n{}",
-                    info.name,
-                    channels.join(" · "),
-                    if info.embedded {
-                        "Embedded"
-                    } else {
-                        "External"
-                    }
-                ));
+            self.texture_menu(&response, s, map.image);
+            response.on_hover_text(format!(
+                "{}\n{}\n{}{}",
+                info.name,
+                channels.join(" · "),
+                if info.embedded {
+                    "Embedded"
+                } else {
+                    "External"
+                },
+                if info.original.is_some() {
+                    "\nRight-click to export"
+                } else {
+                    ""
+                }
+            ));
         }
         ui.add_space(9.);
     }
@@ -724,6 +763,26 @@ impl Inspector {
         let r = ui.max_rect();
         let head = rect(r.left(), r.top(), r.width(), 49.);
         heading(ui, head, "Materials", s.materials.len());
+        if s.loaded_images() > 0
+            && button(
+                ui,
+                "export_textures",
+                center_rect(
+                    pos2(
+                        r.right() - if summary { 66. } else { 102. },
+                        head.center().y,
+                    ),
+                    30.,
+                    30.,
+                ),
+                icon::DOWNLOAD_SIMPLE,
+                "Export all textures to a folder",
+                false,
+            )
+            .clicked()
+        {
+            self.export = Some(Request::All);
+        }
         let top = if summary {
             if button(
                 ui,
@@ -822,7 +881,17 @@ impl Inspector {
                         self.tab = Tab::Materials;
                         self.detail = if active { None } else { Some(i) };
                     }
-                    resp.on_hover_text(&mat.name);
+                    if let Some(slot) = mat.maps[COLOR]
+                        && s.images[slot.image].original.is_some()
+                    {
+                        self.texture_menu(&resp, &s, slot.image);
+                        resp.on_hover_text(format!(
+                            "{}\nRight-click to export the base color or all textures",
+                            mat.name
+                        ));
+                    } else {
+                        resp.on_hover_text(&mat.name);
+                    }
                     if !summary {
                         let marked = doc.settings.highlight == Some(i);
                         if button(

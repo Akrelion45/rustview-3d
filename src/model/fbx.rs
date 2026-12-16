@@ -745,7 +745,8 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
     let mut inputs: Vec<_> = src
         .texture_files
         .iter()
-        .map(|f| {
+        .enumerate()
+        .map(|(index, f)| {
             let path = if f.relative_filename.is_empty() {
                 f.filename.as_ref()
             } else {
@@ -755,7 +756,7 @@ pub(super) fn read(path: &Path, data: &[u8], progress: Progress<'_>) -> Result<M
             let source = if f.content.is_empty() {
                 images::Source::File(path, &libraries)
             } else {
-                images::Source::Bytes(&f.content)
+                images::Source::Fbx(&src, index)
             };
             images::Input { name, source }
         })

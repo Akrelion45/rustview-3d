@@ -1,4 +1,5 @@
 mod chrome;
+mod export;
 mod inspector;
 #[cfg(feature = "ui-smoke")]
 mod smoke;
@@ -275,6 +276,7 @@ struct App {
     help: bool,
     cinema: bool,
     toast: Option<(Instant, String)>,
+    exporting: Option<std::thread::JoinHandle<Result<String>>>,
     fps: (Instant, u32, f32),
     #[cfg(feature = "ui-smoke")]
     smoke: Option<smoke::Smoke>,
@@ -313,6 +315,7 @@ impl App {
             help: false,
             cinema: false,
             toast: None,
+            exporting: None,
             fps: (Instant::now(), 0, 0.),
             #[cfg(feature = "ui-smoke")]
             smoke: std::env::var_os("RUSTVIEW_SMOKE").map(|_| smoke::Smoke::default()),
@@ -545,6 +548,7 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.poll(ctx, frame.gl().unwrap());
+        self.poll_export(ctx);
         self.input(ctx, frame);
         if let Some(err) = self.renderer.lock().unwrap().error.take() {
             self.error = Some(err);
@@ -571,6 +575,9 @@ impl eframe::App for App {
             self.header(ctx, frame);
             self.footer(ctx);
             self.inspector(ctx);
+            if let Some(request) = self.inspector.export.take() {
+                self.export_textures(frame, request);
+            }
             self.timeline(ctx);
         }
         egui::CentralPanel::default()
@@ -587,6 +594,9 @@ impl eframe::App for App {
         self.screenshot(ctx);
     }
     fn on_exit(&mut self, gl: Option<&glow::Context>) {
+        if let Some(job) = self.exporting.take() {
+            let _ = job.join();
+        }
         if let Some(ctx) = gl {
             self.renderer.lock().unwrap().destroy(ctx);
         }

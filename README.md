@@ -41,6 +41,12 @@ If two clips have the same display name, RustView adds the source path to the la
 
 RustView counts FBX control points, glTF positions per mesh primitive and three corners per STL facet. UV seams and material boundaries can increase the vertex count. Dimensions and camera framing use only vertices referenced by the geometry. The triangle count reflects triangulated geometry. Mesh instances are counted once per scene node. Point clouds have a separate point count and an adjustable point size in the view settings.
 
+### Export textures
+
+Open **Materials**, expand a material and right-click a texture preview or its row. Choose **Export** to save that image in its original format and resolution. Right-clicking a material with a base color preview selects that image directly.
+
+Choose **Export all** or click the download icon beside **Materials** to save all loaded images to a folder. This includes embedded and external textures, even when the material list is filtered. Each image entry is saved once, with packed channels kept together. RustView skips missing images and adds a number to filenames that already exist in the folder.
+
 ## Controls
 
 | Input | Action |
@@ -115,6 +121,8 @@ try {
     Remove-Item Env:\RUSTVIEW_SMOKE
 }
 ```
+
+To exercise both export menu actions, also set `RUSTVIEW_SMOKE_TEXTURES` to a textured model path for the test. The first material should have a base color and a PNG normal map, and image names should be unique. The test substitutes a temporary directory for the file dialogs and compares the exported files with the original image bytes.
 
 ## Format notes
 
